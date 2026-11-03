@@ -1,0 +1,106 @@
+# Multi-file and folder ROMs
+
+Written 2026-10-28 after a review of how the app handles games that are more than one file: game folders
+(Wii U, PS3, Vita, Xbox), sheet-based disc sets (`.cue`/`.gdi` + tracks), multi-disc playlists (`.m3u`) and split
+files.
+
+Legend: **[P0]** data safety or correctness, **[P1]** high value, **[P2]** nice to have.
+
+---
+
+## Where we are
+
+**Folder formats work.** `Rom.IsFolderFormat` + `IFolderLayout` (`RomManager.Abstractions/Base/Rom.cs`) find the game
+folder from the marker file the parser opened (`param.sfo` → 2 levels up, `app.xml` → 2, `title.tmd` → 1,
+`default.xbe`/`default.xex` → 1). Rename (`FileRenamer.ProcessFolder`), move (`RomMover.MoveFolder`, verified copy
+across volumes), undo (`RomOperationService.BuildRestorePlan`), hashing (`HashUtils.CalculateRomFolderHashes`) and
+size on disk (`LibraryScanner`) all act on the whole folder.
+
+**Sheet sets only work for scan and import.** `LibraryImport.FindCompanions` keeps `.cue`/`.gdi`/`.m3u`/`.ccd`/`.mds`
+sets together when importing. `PS1DiscParser` follows the cue to its first track, `DreamcastDiscParser` reads every
+gdi track. Everything after the scan (move, rename, delete, hash, verify, group) sees only the sheet file.
+
+---
+
+## Phase A: Bugs
+
+- [ ] **[P0]** PS2 disc images are flagged `IsFolderFormat = true` (`PS2RomParser.cs`, the iso/cso/zso/chd branches)
+      but `PS2Game` has no `IFolderLayout`, so the base folder is the image path itself. Effects:
+  - "Calculate hashes" throws: `CalculateRomFolderHashes` calls `Directory.EnumerateFiles` on a file.
+  - Verify skips PS2 (`ConsoleViewModelBase.VerifySelection` filters out folder formats).
+  - Convert to CHD/CSO skips PS2 ISOs (`RomOperationService.EnqueueConvert`).
+  - "One folder per game" (`RomGrouping.Plan`) and save-data lookup (`SaveData`) skip PS2.
+
+  Fix: only the extracted-folder branch is a folder format. Bump `LibraryScanner.ScanVersion`.
+- [ ] **[P0]** Extracted PS2 folders (a `SLUS_200.90` boot file at the root) resolve to 0 levels, so rename and move
+      act on the boot ELF alone; renaming it breaks the game. Add `IFolderLayout` to `PS2Game` (boot file → 1 level).
+- [ ] **[P1]** PS1 size is the first track's (`PS1DiscParser`), Dreamcast sums all tracks. Make cue sets sum every
+      `FILE` entry.
+- [ ] **[P1]** Guard `GetRomBaseFolder`: a base folder equal to (or above) a library root means the layout is wrong.
+      Fall back to the marker file and log, so a whole library is never renamed, moved, hashed or sized as one game.
+
+## Phase B: Companion files (cue/gdi sets)
+
+Today a cue set is one file to every operation:
+
+| Operation | What happens now |
+|---|---|
+| Move (`RomMover.MoveOne`, `RomGrouping`) | Only the `.cue` moves; the bins stay behind and the set is broken |
+| Rename (`FileRenamer.ProcessGroup`) | Only the `.cue` is renamed; still loads, but bins keep old names and drift |
+| Delete (`DeleteFilesAsync`) | Only the `.cue` goes to the trash; bins stay on disk, invisible to the app |
+| Hash / Verify | Hashes the cue text; Redump DATs list per-track hashes, so cue sets never verify |
+| Duplicates | Size compares the sheet or first track, not the set |
+
+Plan:
+
+- [ ] **[P0]** Core sheet readers in `RomManagerShared/Utils/Disc/`: `CueSheet` (`FILE "x" BINARY`, quoted or not),
+      `GdiSheet` (moved out of `DreamcastDiscParser`), later `CcdSheet`/`MdsSheet`. They return the referenced files,
+      resolved relative to the sheet. PS1 and Dreamcast parsers use them.
+- [ ] **[P0]** `Rom.CompanionFiles` (relative to the sheet, not persisted as absolute paths): filled by parsers from the
+      sheet. One helper, `RomUtils.GetRomFiles(rom)`, returns sheet + companions (or the folder for folder formats);
+      every operation goes through it.
+- [ ] **[P0]** Move and "one folder per game" move the sheet and every companion as one unit. Undo
+      (`BuildRestorePlan`) records every file. A failure part way puts back what already moved (same as
+      `LibraryImport`).
+- [ ] **[P0]** Delete trashes the whole set.
+- [ ] **[P1]** Rename renames companions too and rewrites the sheet's `FILE` lines: `Game.cue` →
+      `New (Track 01).bin`, keeping the track suffix after the old stem. Undo restores the old sheet text.
+      Preview shows every file.
+- [ ] **[P1]** Hash each track; `DatVerifier` matches a set when every track matches the DAT game's roms (Redump).
+      Verify result shows per-track misses.
+- [ ] **[P1]** A sheet that points at missing files: the scan records "incomplete set: <file> missing" as the parse
+      error instead of "not recognised".
+- [ ] **[P2]** Bins referenced by two sheets (`.cue` + `.ccd` side by side): move/rename once, never delete while
+      another sheet in the library still uses them.
+- [ ] **[P2]** After a cue → CHD conversion, offer to trash the old set as one item.
+
+## Phase C: Multi-disc games (.m3u)
+
+- [ ] **[P1]** Moving or renaming a disc that an `.m3u` lists carries the `.m3u` along and rewrites its entries.
+- [ ] **[P1]** `.m3u` parser in core: groups its discs (by `TitleID` of disc 1) into one game row with a disc count;
+      the discs stay as child rows like updates/DLC. Consoles that already know disc numbers (GameCube, Dreamcast,
+      Xbox) group too.
+- [ ] **[P2]** "Create .m3u" action for a selection of discs of one game.
+
+## Phase D: Formats not covered yet
+
+- [ ] **[P1]** Saturn: `.cue` (only `.mdf` today). PC Engine CD: `.cue`.
+- [ ] **[P2]** `.ccd/.img/.sub` and `.mds/.mdf` sheets are known to import but no parser reads them.
+- [ ] **[P2]** Loose `.bin` without a sheet: decide whether to ignore or read it as a raw image (PS1 only).
+- [ ] **[P2]** Split files outside a folder layout: PS2 `.iso.0/.1`, Switch split-NSP folders (`00`, `01` parts),
+      Xbox 360 GoD `Data0000…` when not under the expected layout. Treat parts as companions of part 0.
+
+## Edge cases to test
+
+- Sheet paths: subfolders (`FILE "tracks/x.bin"`), absolute paths, non-UTF-8 sheets, names with quotes/spaces,
+  unquoted names, case mismatch on Linux.
+- Rename where the new name collides with an existing track file.
+- Move across volumes with one track failing to copy.
+- Read-only share: rename fails cleanly, nothing half-renamed.
+- Folder-format rom whose layout is wrong (marker at the library root).
+
+## Tests
+
+Synthetic fixtures under `RomManagerTests`: a cue with two bins, a gdi with three tracks, an m3u with two cues, an
+extracted PS2 folder, a PS2 ISO. Cover move/rename/delete/undo/hash per fixture. Run `tools/ParserHarness` with
+`--snapshot`/`--compare` on PS1, PS2 and Dreamcast before and after the parser changes.

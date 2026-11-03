@@ -37,7 +37,7 @@ public partial class MainViewModel : ViewModelBase
         OperationsPanel = new OperationsViewModel(Operations);
         OperationService.RestoreJournal();
         Dashboard = new DashboardViewModel(ConsoleViewModels, c => SelectedPage = c);
-        Library = new LibraryViewModel(ConsoleViewModels, ScanAllAsync, serviceProvider.GetService<ImageCache>())
+        Library = new LibraryViewModel(ConsoleViewModels, full => ScanAllAsync(full), serviceProvider.GetService<ImageCache>(), CancelScans)
         {
             Operations = OperationService,
         };
@@ -68,8 +68,13 @@ public partial class MainViewModel : ViewModelBase
                 .Where(t => _roots.GetRoots(t).Any(Directory.Exists))
                 .ToList());
 
-            foreach (var stale in ConsoleViewModels.Where(c => !wanted.Any(t => Name(t) == c.ConsoleName)).ToList())
+            var removed = ConsoleViewModels.Where(c => !wanted.Any(t => Name(t) == c.ConsoleName)).ToList();
+            foreach (var stale in removed)
+            {
                 ConsoleViewModels.Remove(stale);
+                // Its folder watchers would keep rescanning a page nobody shows.
+                stale.Dispose();
+            }
             foreach (var type in wanted.Where(t => ConsoleViewModels.All(c => c.ConsoleName != Name(t))))
             {
                 var vm = CreateConsole(type);
@@ -77,16 +82,15 @@ public partial class MainViewModel : ViewModelBase
                 added.Add(vm);
             }
 
-            var ordered = ConsoleViewModels.OrderBy(c => c.ConsoleName).ToList();
-            ConsoleViewModels.Clear();
-            foreach (var c in ordered) ConsoleViewModels.Add(c);
+            // Sort in place (Move), so listeners see moves instead of a reset of the whole list.
+            var ordered = ConsoleViewModels.OrderBy(c => c.ConsoleName, StringComparer.OrdinalIgnoreCase).ToList();
+            for (var i = 0; i < ordered.Count; i++)
+            {
+                var at = ConsoleViewModels.IndexOf(ordered[i]);
+                if (at != i) ConsoleViewModels.Move(at, i);
+            }
 
-            var selected = SelectedPage;
-            Pages.Clear();
-            Pages.Add(Dashboard);
-            if (ordered.Count > 1) Pages.Add(Library);
-            foreach (var c in ordered) Pages.Add(c);
-            SelectedPage = selected is not null && Pages.Contains(selected) ? selected : Dashboard;
+            SyncPages(ordered);
         }
         catch (Exception ex)
         {
@@ -99,6 +103,28 @@ public partial class MainViewModel : ViewModelBase
         return added;
 
         static string Name(Type t) => ConsoleModules.Describe(t).Id;
+    }
+
+    // Sidebar: dashboard, "all consoles" when there are several, then the consoles. Edited in place so the selected
+    // page stays selected (a Clear would push a null selection through the binding).
+    private void SyncPages(IReadOnlyList<ConsoleViewModelBase> consoles)
+    {
+        List<ViewModelBase> wanted = [Dashboard];
+        if (consoles.Count > 1) wanted.Add(Library);
+        wanted.AddRange(consoles);
+        if (Pages.SequenceEqual(wanted)) return;
+
+        var selected = SelectedPage;
+        foreach (var gone in Pages.Where(p => !wanted.Contains(p)).ToList())
+            Pages.Remove(gone);
+        for (var i = 0; i < wanted.Count; i++)
+        {
+            var at = Pages.IndexOf(wanted[i]);
+            if (at < 0) Pages.Insert(i, wanted[i]);
+            else if (at != i) Pages.Move(at, i);
+        }
+        var keep = selected is not null && Pages.Contains(selected) ? selected : Dashboard;
+        if (!ReferenceEquals(SelectedPage, keep)) SelectedPage = keep;
     }
 
     private ConsoleViewModelBase CreateConsole(Type consoleType)
@@ -149,12 +175,73 @@ public partial class MainViewModel : ViewModelBase
         }), null, interval, interval);
     }
 
+    private CancellationTokenSource? _scanAllCts;
+
     private async Task ScanAllAsync(bool fullRescan)
     {
-        // One console at a time: parsers share the disk.
-        foreach (var console in ConsoleViewModels.ToList())
-            await (fullRescan ? console.Rescan() : console.LoadData());
+        _scanAllCts?.Cancel();
+        using var cts = _scanAllCts = new CancellationTokenSource();
+        try
+        {
+            // One console at a time: parsers share the disk.
+            foreach (var console in ConsoleViewModels.ToList())
+            {
+                if (cts.IsCancellationRequested) break;
+                await (fullRescan ? console.Rescan() : console.LoadData());
+            }
+        }
+        finally
+        {
+            if (_scanAllCts == cts) _scanAllCts = null;
+        }
         RecalculateTotalRomCount();
+    }
+
+    /// <summary>Stops a "scan all" (the consoles not reached yet are skipped) and every console's running scan.</summary>
+    public void CancelScans()
+    {
+        _scanAllCts?.Cancel();
+        foreach (var console in ConsoleViewModels) console.CancelScan();
+    }
+
+    /// <summary>Operations not finished, scans or downloads running: closing now would cut them off.</summary>
+    public bool HasRunningWork =>
+        Operations.Operations.Any(o => !o.IsFinished)
+        || ConsoleViewModels.Any(c => c.IsLoading)
+        || DownloadManager.ActiveCount > 0;
+
+    /// <summary>
+    /// Asked before the window closes (or the updater restarts the app) while work runs: wait, stop the work and
+    /// quit, or quit anyway. True when the app may close.
+    /// </summary>
+    public async Task<bool> ConfirmCloseAsync()
+    {
+        if (!HasRunningWork) return true;
+        var running = Operations.Operations.Count(o => !o.IsFinished);
+        var dialog = new CloseWhileBusyDialogViewModel(running, ConsoleViewModels.Any(c => c.IsLoading), DownloadManager.ActiveCount);
+        await Dialogs.ShowAsync(dialog);
+        switch (dialog.Choice)
+        {
+            case CloseChoice.CancelAndQuit:
+                CancelAllWork();
+                return true;
+            case CloseChoice.QuitAnyway:
+                return true;
+            default:
+                SelectedBottomTab = OperationsTab;
+                return false;
+        }
+    }
+
+    /// <summary>Set once the user agreed to close while work runs (the window's Closing handler then does not ask again).</summary>
+    public bool CloseConfirmed { get; set; }
+
+    /// <summary>Cancels queued and running operations, scans and downloads.</summary>
+    public void CancelAllWork()
+    {
+        Operations.CancelAll();
+        CancelScans();
+        DownloadManager.CancelAll();
     }
 
     public void RecalculateTotalRomCount()
@@ -181,10 +268,12 @@ public partial class MainViewModel : ViewModelBase
     [RelayCommand]
     private void ShowLog() => SelectedBottomTab = LogTab;
 
+    // Closing the main window goes through its Closing handler, which asks first when work is running.
     [RelayCommand]
     private void Exit()
     {
-        if (Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime d)
+        if (Shell.MainWindow is { } window) window.Close();
+        else if (Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime d)
             d.Shutdown();
     }
 
@@ -215,6 +304,13 @@ public partial class MainViewModel : ViewModelBase
             }
             if (!await Dialogs.ConfirmAsync(Strings.Main_UpdateAvailable, string.Format(Strings.Main_RomManagerIsAvailableDownloadItAndRestartNow, version), Strings.Main_Update))
                 return;
+            // The update installs when the app exits: ask now about running work rather than after the download.
+            if (!await ConfirmCloseAsync())
+            {
+                StatusMessage = Strings.Main_UpdatePostponed;
+                return;
+            }
+            CloseConfirmed = true;
             StatusMessage = string.Format(Strings.Main_DownloadingRomManager, version);
             await updater.DownloadAndRestartAsync(new Progress<int>(p => StatusMessage = string.Format(Strings.Main_DownloadingRomManager2, version, p)));
             // A normal exit saves window placement and settings; the update installs and restarts afterwards.
@@ -310,7 +406,15 @@ public partial class MainViewModel : ViewModelBase
     /// after a preview), or stay where they are and their folder is added to each console found.
     /// </summary>
     [RelayCommand]
-    private async Task AddToLibrary()
+    private Task AddToLibrary() => GuardAsync(AddToLibraryAsync, nameof(AddToLibrary));
+
+    protected override void OnCommandFailed(Exception ex)
+    {
+        StatusMessage = string.Format(Strings.Console_Error, ex.Message);
+        base.OnCommandFailed(ex);
+    }
+
+    private async Task AddToLibraryAsync()
     {
         using var scope = _serviceProvider.CreateScope();
         var (extensions, check) = BuildDetector(scope);
@@ -342,13 +446,21 @@ public partial class MainViewModel : ViewModelBase
         SelectedBottomTab = OperationsTab;
         StatusMessage = string.Format(Strings.Main_ImportQueued, plan.Count);
         var ids = plan.Select(i => i.Console!.Id).ToList();
+        var finished = 0;
         Operations.OperationStateChanged += OnChanged;
+        // A quick import can finish before the subscription above.
+        if (op.IsFinished) Finish();
 
         void OnChanged(QueuedOperation changed)
         {
-            if (changed.Id != op.Id || !changed.IsFinished) return;
+            if (changed.Id == op.Id && changed.IsFinished) Finish();
+        }
+
+        void Finish()
+        {
+            if (Interlocked.Exchange(ref finished, 1) == 1) return;
             Operations.OperationStateChanged -= OnChanged;
-            Dispatcher.UIThread.Post(() => _ = RefreshConsolesAsync(ids));
+            Dispatcher.UIThread.Post(() => _ = GuardAsync(() => RefreshConsolesAsync(ids), "Import"));
         }
     }
 

@@ -229,3 +229,41 @@ public sealed partial class RenameDialogViewModel : DialogViewModel
         ConfirmCommand.NotifyCanExecuteChanged();
     }
 }
+
+public enum CloseChoice
+{
+    /// <summary>Keep the app open (also the answer when the dialog is closed).</summary>
+    Wait,
+    CancelAndQuit,
+    QuitAnyway,
+}
+
+/// <summary>Asked when the app is closed while operations, scans or downloads are running.</summary>
+public sealed partial class CloseWhileBusyDialogViewModel(int operations, bool scanning, int downloads) : DialogViewModel
+{
+    public override string Title => Strings.Close_Title;
+    public override double Width => 480;
+
+    public string Message { get; } = string.Join(" ", new[]
+    {
+        operations > 0 ? string.Format(Strings.Close_OperationsRunning, operations) : null,
+        scanning ? Strings.Close_ScanRunning : null,
+        downloads > 0 ? string.Format(Strings.Close_DownloadsRunning, downloads) : null,
+    }.OfType<string>()) + " " + Strings.Close_Question;
+
+    public CloseChoice Choice { get; private set; } = CloseChoice.Wait;
+
+    [RelayCommand]
+    private void CancelAndQuit()
+    {
+        Choice = CloseChoice.CancelAndQuit;
+        ConfirmCommand.Execute(null);
+    }
+
+    [RelayCommand]
+    private void QuitAnyway()
+    {
+        Choice = CloseChoice.QuitAnyway;
+        ConfirmCommand.Execute(null);
+    }
+}

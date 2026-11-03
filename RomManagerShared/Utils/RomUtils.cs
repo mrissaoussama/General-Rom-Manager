@@ -4,12 +4,7 @@ namespace RomManagerShared.Utils;
 
 public class RomUtils
 {
-    static List<string> processedPaths = [];
-    /// <summary>
-    /// Cleans a folder or file name by removing invalid characters.
-    /// </summary>
-    /// <param name="name">The name to clean.</param>
-    /// <returns>A clean name without invalid characters.</returns>
+    /// <summary>Replaces characters that are not allowed in file names with spaces.</summary>
     public static string GetCleanName(string? name)
     {
         if (string.IsNullOrEmpty(name))
@@ -17,27 +12,6 @@ public class RomUtils
 
         char[] invalidChars = Path.GetInvalidFileNameChars();
         return new string(name.Select(c => invalidChars.Contains(c) ? ' ' : c).ToArray());
-    }
-
-    public static void UpdateGroupedRomPaths(List<List<Rom>> groupedRomList, string sourcePath, string destinationPath)
-    {
-        var list = groupedRomList.ToList();
-
-        for (int i = 0; i < list.Count; i++)
-        {
-            for (int j = 0; j < list[i].Count; j++)
-            {
-                var group = list[i].ToList();
-                if (group[j].Path == sourcePath)
-                {
-                    group[j].Path = destinationPath;
-                }
-            }
-        }
-    }
-    public static string GetRomListSize(List<Rom> romList)
-    {
-        return (romList.Sum(x => x.Size) ?? 0).ToString();
     }
 
     /// <summary>The folder that holds a folder-format rom, found from the marker file the parser opened.</summary>

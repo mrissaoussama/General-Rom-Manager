@@ -33,8 +33,7 @@ public sealed partial class SettingsViewModel : DialogViewModel
 
         _themeIndex = settings.Theme switch { "Light" => 1, "Dark" => 2, _ => 0 };
         _isCompactMode = settings.IsCompactMode;
-        DatabasePath = new PathField(settings.DatabasePath ?? "", "Not set (default)");
-        PluginsDirectory = new PathField(settings.PluginsDirectory, "Not set");
+        DatabasePath = new PathField(settings.DatabasePath ?? "", Strings.Settings_NotSetDefault);
         _regionPriority = settings.RegionPriority;
         _renameFormat = settings.RenameFormatString;
         _autoDownloadMissingDbs = settings.AutoDownloadMissingDBs;
@@ -64,7 +63,6 @@ public sealed partial class SettingsViewModel : DialogViewModel
     [ObservableProperty] private int _themeIndex;
     [ObservableProperty] private bool _isCompactMode;
     public PathField DatabasePath { get; }
-    public PathField PluginsDirectory { get; }
     public IReadOnlyList<ConsoleSettingsRow> Consoles { get; }
     public IReadOnlyList<ToolPathRow> Tools { get; }
 
@@ -89,12 +87,6 @@ public sealed partial class SettingsViewModel : DialogViewModel
     private async Task BrowseDatabase()
     {
         if (await Dialogs.PickFolderAsync(Strings.Settings_SelectDatabaseDirectory) is { } path) DatabasePath.Value = path;
-    }
-
-    [RelayCommand]
-    private async Task BrowsePluginsDirectory()
-    {
-        if (await Dialogs.PickFolderAsync(Strings.Settings_SelectPluginsDirectory) is { } path) PluginsDirectory.Value = path;
     }
 
     /// <summary>Folders the app organises (one sub-folder per console); see <see cref="Settings.LibraryFolders"/>.</summary>
@@ -210,7 +202,7 @@ public sealed partial class SettingsViewModel : DialogViewModel
         {
             var indexes = c.GetDatIndexes();
             return indexes.Count == 0
-                ? $"{c.DisplayName}: no DAT"
+                ? string.Format(Strings.Settings_NoDat, c.DisplayName)
                 : string.Format(Strings.Settings_DATSetSGames, c.DisplayName, indexes.Count, indexes.Sum(i => i.Games.Count));
         }).ToList());
         DatOverview = lines.Count == 0 ? Strings.Settings_NoConsoleFoldersConfigured : string.Join(Environment.NewLine, lines);
@@ -286,8 +278,8 @@ public sealed partial class SettingsViewModel : DialogViewModel
         if (_plugins is null || await Dialogs.PickFileAsync(Strings.Settings_SelectPluginZIP, Strings.Settings_PluginZip, Strings.Settings_Zip) is not { } zip) return;
         try
         {
-            var name = await _plugins.ImportZipAsync(zip);
-            PluginStatus = string.Format(Strings.Settings_Imported, name);
+            var result = await _plugins.ImportPluginAsync(zip);
+            PluginStatus = string.Format(result.RestartRequired ? Strings.Settings_ImportedRestartRequired : Strings.Settings_Imported, result.Name);
         }
         catch (Exception ex) { PluginStatus = string.Format(Strings.Settings_ImportFailed, ex.Message); }
         LoadPlugins();
@@ -297,6 +289,14 @@ public sealed partial class SettingsViewModel : DialogViewModel
     private void OpenPluginsFolder()
     {
         var dir = PluginsFolder();
+        Directory.CreateDirectory(dir);
+        Shell.OpenWithDefaultApp(dir);
+    }
+
+    [RelayCommand]
+    private static void OpenPluginDataFolder()
+    {
+        var dir = RomManagerConfiguration.GetPluginDataPath();
         Directory.CreateDirectory(dir);
         Shell.OpenWithDefaultApp(dir);
     }
@@ -339,7 +339,6 @@ public sealed partial class SettingsViewModel : DialogViewModel
         s.Theme = ThemeKey(ThemeIndex);
         s.IsCompactMode = IsCompactMode;
         s.DatabasePath = NullIfBlank(DatabasePath.Value);
-        s.PluginsDirectory = string.IsNullOrWhiteSpace(PluginsDirectory.Value) ? "plugins" : PluginsDirectory.Value.Trim();
         s.LibraryFolders = [.. LibraryFolders];
         foreach (var row in Consoles) row.ApplyTo(s);
         s.ToolPaths = Tools.Where(t => !string.IsNullOrWhiteSpace(t.Path)).ToDictionary(t => t.Tool.Id, t => t.Path.Trim());

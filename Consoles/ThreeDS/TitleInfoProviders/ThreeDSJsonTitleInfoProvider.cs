@@ -1,70 +1,76 @@
-﻿using Microsoft.EntityFrameworkCore.Metadata.Internal;
+﻿using System.Globalization;
+using System.Text.Json;
 using RomManagerShared.Base;
-using RomManagerShared.Base.Database;
 using RomManagerShared.Base.Interfaces;
 using RomManagerShared.Interfaces;
 using RomManagerShared.ThreeDS.Configuration;
 using RomManagerShared.Utils;
-using System.Text.Json;
 namespace RomManagerShared.ThreeDS.TitleInfoProviders;
 
-public class ThreeDSJsonTitleInfoProvider  : TitleInfoProvider<ThreeDSConsole>
+/// <summary>3dsdb-style region lists (arrays of {TitleID, Name, Version, Product Code, Publisher, Size, UID}).</summary>
+public class ThreeDSJsonTitleInfoProvider : TitleInfoProvider<ThreeDSConsole>
 {
     public Dictionary<string, JsonElement>? TitlesJson { get; set; }
 
     public ThreeDSJsonTitleInfoProvider()
     {
-        var regionspath = ThreeDSConfiguration.GetTitleDBPath();
-        Source = regionspath;
+        Source = ThreeDSConfiguration.GetTitleDBPath();
     }
+
     public override async Task LoadTitleDatabaseAsync()
     {
-        if (TitlesJson is not null)
-        {
+        if (TitlesJson is not null || string.IsNullOrEmpty(Source))
             return;
-        }
-
-        if (Source == null)
-        {
-            return;
-        }
         var regionfiles = ThreeDSConfiguration.GetTitleDBRegionFilenames();
         if (regionfiles is null || regionfiles.Length == 0)
         {
             AppLog.Warn("3ds Region files unavailable");
             return;
         }
-        if (!File.Exists(Source))
-            await ThreeDSDownloads.DownloadRegionFiles();
-        TitlesJson = [];
+        // Source is the folder of the region files.
+        if (regionfiles.Any(f => !File.Exists(Path.Combine(Source, f))))
+        {
+            try { await ThreeDSDownloads.DownloadRegionFiles(); }
+            catch (Exception ex) { AppLog.Warn($"3DS title DB download failed: {ex.Message}"); }
+        }
+
+        var titles = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase);
         foreach (var regionFile in regionfiles)
         {
             string regionFilePath = Path.Combine(Source, regionFile);
+            if (!File.Exists(regionFilePath))
+            {
+                AppLog.Warn($"3DS title DB file missing: '{regionFilePath}'");
+                continue;
+            }
             try
             {
-                var jsonContent = await File.ReadAllTextAsync(regionFilePath);
-                var regionTitles = JsonSerializer.Deserialize<List<JsonElement>>(jsonContent);
+                List<JsonElement>? regionTitles;
+                await using (var stream = FileUtils.OpenRead(regionFilePath))
+                    regionTitles = await JsonSerializer.DeserializeAsync<List<JsonElement>>(stream);
                 foreach (var title in regionTitles ?? [])
                 {
-                    // Assuming "TitleID" is unique, you can use it as the key
-                    var titleId = title.GetProperty("TitleID").GetString();
-                    if (titleId is not null) TitlesJson[titleId] = title;
+                    if (String(title, "TitleID") is { Length: > 0 } titleId)
+                        titles[titleId] = title;
                 }
             }
-            catch (JsonException ex)
+            catch (Exception ex)
             {
-                // Log the error or handle it as needed
-                AppLog.Warn($"Error deserializing JSON from file '{regionFilePath}': {ex.Message}");
+                AppLog.Warn($"Error reading 3DS title DB '{regionFilePath}': {ex.Message}");
             }
         }
+        TitlesJson = titles;
     }
-    public override async Task<Rom> GetTitleInfo(Rom rom)
+
+    public override Task<Rom> GetTitleInfo(Rom rom)
     {
         if (rom.TitleID is not null && TitlesJson is not null && TitlesJson.TryGetValue(rom.TitleID, out var titleInfoElement))
         {
             ThreeDSJsonDTO titleInfoDto = JsonElementToDto(titleInfoElement);
             if (titleInfoDto.Name is not null) rom.AddTitleName(titleInfoDto.Name);
-            if (rom.Version == null || rom.Version == "0" || int.Parse(rom.Version) < 0)
+            bool noVersion = string.IsNullOrEmpty(rom.Version) || rom.Version == "0"
+                || !int.TryParse(rom.Version, NumberStyles.Integer, CultureInfo.InvariantCulture, out var version) || version < 0;
+            if (noVersion && titleInfoDto.Version is not null)
                 rom.Version = titleInfoDto.Version;
             // The file's own values win: the DB lists the eShop size, and blank fields must not clear what the header gave.
             if (string.IsNullOrWhiteSpace(rom.Publisher)) rom.Publisher = titleInfoDto.Publisher;
@@ -76,36 +82,37 @@ public class ThreeDSJsonTitleInfoProvider  : TitleInfoProvider<ThreeDSConsole>
         if (rom is Game && string.IsNullOrWhiteSpace(rom.Icon) && string.IsNullOrWhiteSpace(rom.Thumbnail))
             rom.Thumbnail = ThreeDSUtils.GameTdbCoverUrl(rom.ProductCode);
 
-        return rom;
+        return Task.FromResult(rom);
     }
+
+    private static string? String(JsonElement element, string name) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
 
     private static ThreeDSJsonDTO JsonElementToDto(JsonElement titleInfoElement)
     {
         return new ThreeDSJsonDTO
         {
-            Name = titleInfoElement.GetProperty("Name").GetString(),
-            UID = titleInfoElement.GetProperty("UID").GetString(),
-            TitleID = titleInfoElement.GetProperty("TitleID").GetString(),
-            Version = ThreeDSJsonDTO.NormalizeVersion(titleInfoElement.GetProperty("Version").GetString() ?? ""),
-            ProductCode = titleInfoElement.GetProperty("Product Code").GetString(),
-            Publisher = titleInfoElement.GetProperty("Publisher").GetString(),
-            Size = ThreeDSJsonDTO.ParseSize(titleInfoElement.GetProperty("Size").GetString() ?? "")
+            Name = String(titleInfoElement, "Name"),
+            UID = String(titleInfoElement, "UID"),
+            TitleID = String(titleInfoElement, "TitleID"),
+            Version = String(titleInfoElement, "Version") is { } v ? ThreeDSJsonDTO.NormalizeVersion(v) : null,
+            ProductCode = String(titleInfoElement, "Product Code"),
+            Publisher = String(titleInfoElement, "Publisher"),
+            Size = ThreeDSJsonDTO.ParseSize(String(titleInfoElement, "Size") ?? ""),
         };
     }
 
     public string GetRelatedGameRomName(string titleID)
     {
-        titleID = titleID.Replace("0004008C", "00040000");
+        titleID = titleID.Replace("0004008C", "00040000", StringComparison.OrdinalIgnoreCase);
         if (TitlesJson is not null && TitlesJson.TryGetValue(titleID, out var titleInfoElement))
-        {
-            var name = titleInfoElement.GetProperty("Name").GetString();
-            return name ?? "";
-        }
+            return String(titleInfoElement, "Name") ?? "";
         return "";
     }
-   
 }
-public class ThreeDSJsonDTO:IExternalRomFormat<ThreeDSConsole>
+public class ThreeDSJsonDTO : IExternalRomFormat<ThreeDSConsole>
 {
     public int Id { get; set; }
     public string? Name { get; set; }
@@ -126,7 +133,6 @@ public class ThreeDSJsonDTO:IExternalRomFormat<ThreeDSConsole>
             return 0;
         }
         string sizeInBytes = size.Split(' ')[0];
-        return long.TryParse(sizeInBytes, out var sizeValue) ? sizeValue : 0;
+        return long.TryParse(sizeInBytes, NumberStyles.Integer, CultureInfo.InvariantCulture, out var sizeValue) ? sizeValue : 0;
     }
-
 }

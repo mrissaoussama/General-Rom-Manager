@@ -3,55 +3,39 @@ using RomManagerShared.Interfaces;
 using RomManagerShared.Utils;
 namespace RomManagerShared.GameBoyAdvance.Parsers;
 
+/// <summary>
+/// Header at 0xA0: title (12), game code (4), maker (2). Homebrew and hacks often carry garbage codes: then there is
+/// no title ID (no collisions between unrelated files) and the name comes from the header title or the file name.
+/// </summary>
 public class GameBoyAdvanceRomParser : IRomParser<GameBoyAdvanceConsole>
 {
-    public GameBoyAdvanceRomParser()
-    {
-        Extensions = ["gba", "agb"];
-    }
-    public List<string> Extensions { get; set; }
+    public List<string> Extensions { get; set; } = ["gba", "agb"];
+
     public Task<List<Rom>> ProcessFile(string path)
     {
-        GameBoyAdvanceGame GameBoyAdvancerom = new();
-        var metadatareader = new GameBoyAdvanceMetadataReader();
         var metadata = GameBoyAdvanceMetadataReader.GetMetadata(path);
-        GameBoyAdvancerom.Version = metadata.VersionCode;
-        GameBoyAdvancerom.AddTitleName(metadata.Title);
-        GameBoyAdvancerom.TitleID = metadata.GameCode;
-        char lastCharacter = metadata.GameCode[3];
-        switch (lastCharacter)
+        var rom = new GameBoyAdvanceGame
         {
-            case 'J':
-                GameBoyAdvancerom.AddRegion(Region.Japan);
-                GameBoyAdvancerom.AddLanguage(Language.Japanese);
-                break;
-            case 'P':
-                GameBoyAdvancerom.AddRegion(Region.Europe);
-                break;
-            case 'F':
-                GameBoyAdvancerom.AddRegion(Region.France);
-                GameBoyAdvancerom.AddLanguage(Language.French);
-                break;
-            case 'S':
-                GameBoyAdvancerom.AddRegion(Region.Spain);
-                GameBoyAdvancerom.AddLanguage(Language.Spanish);
-                break;
-            case 'E':
-                GameBoyAdvancerom.AddRegion(Region.USA);
-                GameBoyAdvancerom.AddLanguage(Language.English);
-                break;
-            case 'D':
-                GameBoyAdvancerom.AddRegion(Region.Germany);
-                GameBoyAdvancerom.AddLanguage(Language.German);
-                break;
-            case 'I':
-                GameBoyAdvancerom.AddRegion(Region.Italy);
-                GameBoyAdvancerom.AddLanguage(Language.Italian);
-                break;
+            Version = metadata.VersionCode,
+            Size = FileUtils.GetFileSize(path),
+            Path = path,
+        };
+        var title = metadata.Title.Trim();
+        rom.AddTitleName(IsPrintable(title) ? title : Path.GetFileNameWithoutExtension(path));
+
+        var code = metadata.GameCode;
+        if (NintendoGameCode.IsValid(code))
+        {
+            rom.TitleID = code;
+            NintendoGameCode.Apply(rom, code);
         }
-        GameBoyAdvancerom.Size = FileUtils.GetFileSize(path);
-        GameBoyAdvancerom.Path = path;
-        List<Rom> list = [GameBoyAdvancerom];
-        return Task.FromResult(list);
+        else
+        {
+            AppLog.Info($"{Path.GetFileName(path)}: no valid game code in the header");
+        }
+        return Task.FromResult(new List<Rom> { rom });
     }
+
+    private static bool IsPrintable(string value) =>
+        !string.IsNullOrWhiteSpace(value) && value.All(c => c is >= ' ' and <= '~');
 }

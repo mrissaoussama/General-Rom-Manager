@@ -1,6 +1,21 @@
-﻿<Styles xmlns="https://github.com/avaloniaui"
+<Styles xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <!-- RomManager's look, shared by App.axaml and the headless UI tests. -->
+    <!-- Text colours per theme, at 4.5:1 or more against the theme's background. -->
+    <Styles.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="RmWarningBrush" Color="#8A5A00" />
+                    <SolidColorBrush x:Key="RmLinkBrush" Color="#0B5CAD" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="RmWarningBrush" Color="#FFC857" />
+                    <SolidColorBrush x:Key="RmLinkBrush" Color="#8AC2FF" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+        </ResourceDictionary>
+    </Styles.Resources>
     <!-- Font fallback chain: Latin, Japanese, Korean, Chinese, then broad Unicode -->
     <Style Selector=":is(TextBlock)">
         <Setter Property="FontFamily"
@@ -31,8 +46,8 @@
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Margin" Value="0,10,0,4" />
     </Style>
-    <Style Selector="TextBlock.warning">
-        <Setter Property="Foreground" Value="#C98500" />
+    <Style Selector=":is(TextBlock).warning">
+        <Setter Property="Foreground" Value="{DynamicResource RmWarningBrush}" />
         <Setter Property="FontSize" Value="12" />
     </Style>
     <Style Selector="SelectableTextBlock.mono">
@@ -51,10 +66,11 @@
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="Padding" Value="0" />
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="Foreground" Value="{DynamicResource SystemAccentColor}" />
+        <Setter Property="Foreground" Value="{DynamicResource RmLinkBrush}" />
     </Style>
     <Style Selector="Button.link:pointerover /template/ ContentPresenter">
         <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource RmLinkBrush}" />
     </Style>
     <Style Selector="Button.copy">
         <Setter Property="Background" Value="Transparent" />

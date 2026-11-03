@@ -2,7 +2,7 @@
 
 public class SNESMetadata
 {
-    public enum BankTypeEnum { Lo, Hi };
+    public enum BankTypeEnum { Lo, Hi, ExHi };
     public string Name = "";
     public byte Layout;
     public byte CartridgeType;
@@ -14,4 +14,5 @@ public class SNESMetadata
     public ushort Checksum;
     public ushort ChecksumCompliment;
     public BankTypeEnum BankType;
+    public bool HasCopierHeader { get; set; }
 }

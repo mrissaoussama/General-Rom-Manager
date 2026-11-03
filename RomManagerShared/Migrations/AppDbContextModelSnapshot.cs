@@ -144,6 +144,8 @@ namespace RomManagerShared.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Value");
+
                     b.ToTable("RomHashes");
                 });
 

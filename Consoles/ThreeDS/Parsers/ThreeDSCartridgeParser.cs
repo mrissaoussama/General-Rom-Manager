@@ -33,8 +33,7 @@ public class ThreeDSCartridgeParser : IRomParser<ThreeDSConsole>
 
         try
         {
-            using ThreeDsRom rom = new();
-            await rom.OpenFile(path);
+            using ThreeDsRom rom = await ThreeDSUtils.OpenReadOnly(path);
             ThreeDSCIAParser.ApplySmdh(game, rom, header.TitleId);
         }
         catch (Exception ex)

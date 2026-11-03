@@ -26,6 +26,8 @@ public class WiiGameTDBInfoProvider : ITitleInfoProvider<WiiConsole>
 {
     public string Source { get; set; } = "";
     public List<WiiGameTDBXmlRomDTO> TitleList { get; private set; } = [];
+    private Dictionary<string, WiiGameTDBXmlRomDTO> _byId = new(StringComparer.OrdinalIgnoreCase);
+
     public async Task LoadTitleDatabaseAsync()
     {
         Source = WiiConfiguration.GetGameTDBPath();
@@ -33,18 +35,21 @@ public class WiiGameTDBInfoProvider : ITitleInfoProvider<WiiConsole>
         {
             if (!File.Exists(Source))
                 await DownloadAsync(WiiConfiguration.GetGameTDBUrl(), Source);
-            TitleList = [];
+            List<WiiGameTDBXmlRomDTO> titles = [];
+            var byId = new Dictionary<string, WiiGameTDBXmlRomDTO>(StringComparer.OrdinalIgnoreCase);
             XmlDocument xmlDoc = new();
             xmlDoc.Load(Source);
-            XmlNodeList? gameNodes = xmlDoc.SelectNodes("//game");
-            if (gameNodes != null)
+            if (xmlDoc.SelectNodes("//game") is { } gameNodes)
             {
                 foreach (XmlNode gameNode in gameNodes)
                 {
                     var romDto = DeserializeGameElement(gameNode);
-                    TitleList.Add(romDto);
+                    titles.Add(romDto);
+                    if (romDto.TitleID.Length > 0) byId.TryAdd(romDto.TitleID, romDto);
                 }
             }
+            TitleList = titles;
+            _byId = byId;
         }
         catch (Exception ex)
         {
@@ -71,29 +76,20 @@ public class WiiGameTDBInfoProvider : ITitleInfoProvider<WiiConsole>
         finally { File.Delete(zip); }
     }
 
-    public async Task<Rom> GetTitleInfo(Rom rom)
+    public Task<Rom> GetTitleInfo(Rom rom)
     {
         try
         {
-            if (TitleList != null)
-            {
-                foreach (var romDto in TitleList)
-                {
-                    var titleID = romDto.TitleID;
-                    if (titleID == rom.TitleID)
-                    {
-                        rom = MapToIRom(romDto, rom);
-                        return rom;
-                    }
-                }
-            }
+            if (rom.TitleID is { Length: > 0 } id && _byId.TryGetValue(id, out var romDto))
+                rom = MapToIRom(romDto, rom);
         }
         catch (Exception ex)
         {
             AppLog.Warn($"Error getting title info from Wii XML file: {ex.Message}");
         }
-        return rom;
+        return Task.FromResult(rom);
     }
+
     private static WiiGameTDBXmlRomDTO DeserializeGameElement(XmlNode gameNode)
     {
         var romDto = new WiiGameTDBXmlRomDTO();
@@ -127,69 +123,85 @@ public class WiiGameTDBInfoProvider : ITitleInfoProvider<WiiConsole>
                     romDto.Publisher = propertyNode.InnerText;
                     break;
                 case "date":
-                    var yearAttr = propertyNode.Attributes?["year"];
-                    var monthAttr = propertyNode.Attributes?["month"];
-                    var dayAttr = propertyNode.Attributes?["day"];
-                    if (yearAttr != null && monthAttr != null && dayAttr != null &&
-                        int.TryParse(yearAttr.Value, out var year) &&
-                        int.TryParse(monthAttr.Value, out var month) &&
-                        int.TryParse(dayAttr.Value, out var day))
-                    {
-                        if (string.IsNullOrEmpty(yearAttr.Value))
-                            year = 0000;
-                        if (string.IsNullOrEmpty(monthAttr.Value))
-                            month = 00;
-                        if (string.IsNullOrEmpty(dayAttr.Value))
-                            day = 00;
-                        int releaseDate = (year * 10000) + (month * 100) + day;
-                        romDto.ReleaseDate = releaseDate;
-                    }
-                    break;
-                case "wi-fi":
+                    if (Int(propertyNode.Attributes?["year"]?.Value) is { } year
+                        && Int(propertyNode.Attributes?["month"]?.Value) is { } month
+                        && Int(propertyNode.Attributes?["day"]?.Value) is { } day)
+                        romDto.ReleaseDate = (year * 10000) + (month * 100) + day;
                     break;
                 case "input":
-                    var playersAttribute = propertyNode.Attributes?["players"];
-                    if (playersAttribute != null)
-                    {
-                        romDto.Players = int.Parse(playersAttribute.Value);
-                    }
+                    if (Int(propertyNode.Attributes?["players"]?.Value) is { } players)
+                        romDto.Players = players;
                     break;
                 case "rom":
-                    var versionAttribute = propertyNode.Attributes?["version"];
-                    var sizeAttribute = propertyNode.Attributes?["size"];
-                    if (versionAttribute != null)
-                    {
-                        romDto.Version = versionAttribute.Value;
-                    }
-                    if (sizeAttribute != null)
-                    {
-                        romDto.Size = long.Parse(sizeAttribute.Value);
-                    }
+                    if (propertyNode.Attributes?["version"]?.Value is { } version)
+                        romDto.Version = version;
+                    if (long.TryParse(propertyNode.Attributes?["size"]?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var size))
+                        romDto.Size = size;
                     break;
             }
         }
         return romDto;
     }
+
+    private static int? Int(string? value) =>
+        int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var result) ? result : null;
+
     private static Rom MapToIRom(WiiGameTDBXmlRomDTO romDto, Rom rom)
     {
-        // Set properties from DTO to IRom
+        // The disc's own ID, version and size stay; GameTDB fills names and descriptive fields.
         if (romDto.Title is not null) rom.AddTitleName(romDto.Title);
-        rom.TitleID = romDto.TitleID;
-        rom.Version = romDto.Version?.ToString();
-        rom.AddRegion(Enum.Parse<Region>(romDto.Region));
-        rom.Publisher = romDto.Publisher;
-        rom.AddLanguage(Enum.Parse<Language>(romDto.Languages));
-        rom.Developer = romDto.Developer;
-        rom.Size = romDto.Size ?? (rom.Path is null ? null : FileUtils.GetFileSize(rom.Path));
+        if (string.IsNullOrEmpty(rom.Version) && !string.IsNullOrEmpty(romDto.Version)) rom.Version = romDto.Version;
+        if (RegionOf(romDto.Region) is { } region) rom.AddRegion(region);
+        if (!string.IsNullOrEmpty(romDto.Publisher)) rom.Publisher = romDto.Publisher;
+        foreach (var language in LanguagesOf(romDto.Languages)) rom.AddLanguage(language);
+        if (!string.IsNullOrEmpty(romDto.Developer)) rom.Developer = romDto.Developer;
+        rom.Size ??= romDto.Size;
         if (romDto.Synopsis is not null) rom.AddDescription(romDto.Synopsis);
-        rom.NumberOfPlayers = romDto.Players;
-        if (romDto.ReleaseDate != null)
-        {
-            int releasedate = (int)romDto.ReleaseDate;
-            string datestring = releasedate.ToString();
-            var dateonly = DateOnly.ParseExact(datestring, "yyyyMMdd", CultureInfo.InvariantCulture);
-            rom.ReleaseDate = dateonly;
-        }
+        if (romDto.Players > 0) rom.NumberOfPlayers = romDto.Players;
+        if (romDto.ReleaseDate is { } releaseDate
+            && DateOnly.TryParseExact(releaseDate.ToString("D8", CultureInfo.InvariantCulture), "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+            rom.ReleaseDate = date;
         return rom;
+    }
+
+    /// <summary>GameTDB region: NTSC-U, NTSC-J, NTSC-K, NTSC-T, PAL, ALL.</summary>
+    public static Region? RegionOf(string? region) => region?.Trim().ToUpperInvariant() switch
+    {
+        "NTSC-U" => Region.USA,
+        "NTSC-J" => Region.Japan,
+        "NTSC-K" => Region.Korea,
+        "NTSC-T" => Region.Taiwan,
+        "PAL" => Region.Europe,
+        "ALL" => Region.World,
+        _ => null,
+    };
+
+    /// <summary>GameTDB languages: "EN,FR,DE".</summary>
+    public static IEnumerable<Language> LanguagesOf(string? languages)
+    {
+        foreach (var code in (languages ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var language = code.ToUpperInvariant() switch
+            {
+                "EN" => Language.English,
+                "JA" => Language.Japanese,
+                "FR" => Language.French,
+                "DE" => Language.German,
+                "ES" => Language.Spanish,
+                "IT" => Language.Italian,
+                "NL" => Language.Dutch,
+                "PT" => Language.Portuguese,
+                "SE" or "SV" => Language.Swedish,
+                "DK" or "DA" => Language.Danish,
+                "NO" => Language.Norwegian,
+                "RU" => Language.Russian,
+                "KO" => Language.Korean,
+                "ZHTW" => Language.TraditionalChinese,
+                "ZHCN" => Language.SimplifiedChinese,
+                "ZH" => Language.Chinese,
+                _ => Language.Unknown,
+            };
+            if (language != Language.Unknown) yield return language;
+        }
     }
 }

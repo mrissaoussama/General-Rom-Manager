@@ -18,7 +18,7 @@ public class WiiUXmlParser : IRomParser<WiiUConsole>
         {
             return [];
         }
-        if (Path.GetFileName(path)!="app.xml")
+        if (!Path.GetFileName(path).Equals("app.xml", StringComparison.OrdinalIgnoreCase))
         {
             return [];
         }
@@ -28,6 +28,9 @@ public class WiiUXmlParser : IRomParser<WiiUConsole>
         string appXmlPath = Path.Combine(DirectoryName, "app.xml");
         string codedir = Path.GetDirectoryName(path) ?? "";
         string gamedir = Path.GetDirectoryName(codedir) ?? "";
+        // An installable title (<game>/title.tmd + code/app.xml) is read by the TMD parser; one row per title.
+        if (File.Exists(Path.Combine(gamedir, "title.tmd")))
+            return [];
 
         if (File.Exists(appXmlPath))
         {

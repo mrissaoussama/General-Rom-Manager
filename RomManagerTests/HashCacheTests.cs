@@ -18,11 +18,34 @@ public sealed class HashCacheTests : IDisposable
         int calls = 0;
         Task<(string, string, long)> Compute(string f) { calls++; return Task.FromResult(("sha" + calls, "crc", new FileInfo(f).Length)); }
 
-        (await new HashCache(store).GetOrComputeAsync(file, Compute)).Sha1.Should().Be("sha1");
-        (await new HashCache(store).GetOrComputeAsync(file, Compute)).Sha1.Should().Be("sha1"); // from disk
+        using (var first = new HashCache(store))
+            (await first.GetOrComputeAsync(file, Compute)).Sha1.Should().Be("sha1");
+        using (var second = new HashCache(store))
+            (await second.GetOrComputeAsync(file, Compute)).Sha1.Should().Be("sha1"); // from disk
         calls.Should().Be(1);
 
         File.WriteAllText(file, "abcd");
-        (await new HashCache(store).GetOrComputeAsync(file, Compute)).Sha1.Should().Be("sha2");
+        using var third = new HashCache(store);
+        (await third.GetOrComputeAsync(file, Compute)).Sha1.Should().Be("sha2");
+    }
+
+    [Fact]
+    public async Task NewHashes_AreWrittenInOneBatch_OnFlush()
+    {
+        var store = Path.Combine(_dir, "hashes.json");
+        using var cache = new HashCache(store);
+        foreach (var name in new[] { "a.iso", "b.iso", "c.iso" })
+        {
+            var file = Path.Combine(_dir, name);
+            File.WriteAllText(file, name);
+            await cache.GetOrComputeAsync(file, f => Task.FromResult(("sha-" + Path.GetFileName(f), "crc", 1L)));
+        }
+        File.Exists(store).Should().BeFalse("saving waits for more hashes");
+
+        cache.Flush();
+
+        using var reloaded = new HashCache(store);
+        var hit = await reloaded.GetOrComputeAsync(Path.Combine(_dir, "b.iso"), _ => throw new InvalidOperationException("not cached"));
+        hit.Sha1.Should().Be("sha-b.iso");
     }
 }

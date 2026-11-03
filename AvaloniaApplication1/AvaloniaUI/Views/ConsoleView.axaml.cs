@@ -1,4 +1,4 @@
-﻿using System.Windows.Input;
+using System.Windows.Input;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Markup.Xaml;
@@ -32,7 +32,8 @@ public partial class ConsoleView : UserControl
         _menu = this.FindControl<ContextMenu>("RomMenu")!;
         _menu.Opening += (_, _) => BuildMenu(_menu);
         this.FindControl<Button>("ColumnsButton")!.Click += (s, _) => ShowColumnsFlyout((Control)s!);
-        _grid.KeyDown += OnGridKeyDown;
+        // Tunnel: the grid handles Enter itself (moves to the next row) before a bubbling handler would see it.
+        _grid.AddHandler(KeyDownEvent, OnGridKeyDown, RoutingStrategies.Tunnel);
         // Cards are virtualized; free covers of recycled cards so large libraries keep memory flat.
         _cards = this.FindControl<ItemsRepeater>("Cards")!;
         _cards.ElementClearing += (_, e) =>
@@ -174,17 +175,42 @@ public partial class ConsoleView : UserControl
         var visible = VisibleColumns(vm);
         foreach (var (prop, header, usesDict) in vm.GetColumnDescriptors())
         {
+            var typedSort = TypedSort(prop);
             _grid.Columns.Add(new DataGridTextColumn
             {
                 Header = Labels.Property(prop, header),
                 Binding = usesDict
                     ? new Binding(nameof(RomViewModel.PropertiesDictionary)) { Converter = new DictionaryItemConverter(), ConverterParameter = prop }
                     : new Binding(prop),
-                CanUserSort = !usesDict,
+                CanUserSort = !usesDict || typedSort is not null,
+                CustomSortComparer = typedSort,
                 IsVisible = visible.Contains(prop),
                 Tag = prop,
             });
         }
+    }
+
+    // Columns whose text does not sort: by bytes, date and version number instead of "1.5 GB" < "200 MB".
+    private static System.Collections.IComparer? TypedSort(string prop) => prop switch
+    {
+        "Size" => RowComparer.By(r => r.SizeBytes),
+        "Release Date" => RowComparer.By(r => r.ReleaseDateValue),
+        "Version" => RowComparer.By(r => r.VersionSortKey),
+        _ => null,
+    };
+
+    private sealed class RowComparer(Comparison<RomViewModel> compare) : System.Collections.IComparer
+    {
+        public static RowComparer By<TKey>(Func<RomViewModel, TKey> key) =>
+            new((a, b) => Comparer<TKey>.Default.Compare(key(a), key(b)));
+
+        public int Compare(object? x, object? y) => (x, y) switch
+        {
+            (RomViewModel a, RomViewModel b) => compare(a, b),
+            (null, null) => 0,
+            (null, _) => -1,
+            _ => 1,
+        };
     }
 
     private void ShowColumnsFlyout(Control anchor)
@@ -194,7 +220,7 @@ public partial class ConsoleView : UserControl
         var panel = new WrapPanel { MaxWidth = 460, Margin = new Thickness(8) };
         foreach (var (prop, header, _) in vm.GetColumnDescriptors())
         {
-            var cb = new CheckBox { Content = header, IsChecked = visible.Contains(prop), Margin = new Thickness(0, 0, 12, 4) };
+            var cb = new CheckBox { Content = Labels.Property(prop, header), IsChecked = visible.Contains(prop), Margin = new Thickness(0, 0, 12, 4) };
             cb.IsCheckedChanged += (_, _) =>
             {
                 if (cb.IsChecked == true && !visible.Contains(prop)) visible.Add(prop);
@@ -279,7 +305,11 @@ public partial class ConsoleView : UserControl
             {
                 var item = new MenuItem { Header = tool.DisplayName };
                 ToolTip.SetTip(item, string.Format(Strings.ConsoleView_KeepsTheOriginalWritesNextToIt, tool.OutputExtension));
-                item.Click += async (_, _) => await vm.ConvertAsync(tool, sel);
+                item.Click += async (_, _) =>
+                {
+                    try { await vm.ConvertAsync(tool, sel); }
+                    catch (Exception ex) { ErrorHandling.Report(ex, "Convert"); }
+                };
                 convert.Items.Add(item);
             }
             menu.Items.Add(convert);
@@ -303,14 +333,19 @@ public partial class ConsoleView : UserControl
         }
     }
 
+    // Decoded plugin icons, by file: the menu is rebuilt on every open.
+    private static readonly Dictionary<string, IImage?> IconCache = new(StringComparer.OrdinalIgnoreCase);
+
     // IconKey: an image file (a plugin's icons are resolved next to its DLL) or an application resource.
     private static Control? MenuIcon(string? key)
     {
         if (string.IsNullOrWhiteSpace(key)) return null;
         try
         {
-            IImage? image = File.Exists(key) ? new Avalonia.Media.Imaging.Bitmap(key)
-                : Application.Current?.TryFindResource(key, out var resource) == true ? resource as IImage : null;
+            IImage? image;
+            if (IconCache.TryGetValue(key, out var cached)) image = cached;
+            else if (File.Exists(key)) IconCache[key] = image = new Avalonia.Media.Imaging.Bitmap(key);
+            else image = Application.Current?.TryFindResource(key, out var resource) == true ? resource as IImage : null;
             return image is null ? null : new Image { Source = image, Width = 16, Height = 16 };
         }
         catch (Exception ex)

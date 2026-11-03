@@ -1,4 +1,4 @@
-﻿using RomManagerShared.Base;
+using RomManagerShared.Base;
 using System.Text;
 namespace RomManagerShared.Nintendo64.Z64Utils;
 
@@ -10,16 +10,15 @@ public class Z64Utils
         Nintendo64RomMetadata n64Rom = new(filePath);
         Nintendo64Game game = new()
         {
-            TitleID = n64Rom.CartID
-       ,
+            // The 4-character game code (media type + cart ID + country, e.g. NKTE): unique per release.
+            TitleID = n64Rom.GameCode,
             Path = filePath,
-            Version = n64Rom.Version.ToString(),
-            Developer = n64Rom.Developer,
+            Version = n64Rom.Version.ToString(System.Globalization.CultureInfo.InvariantCulture),
             Size = new FileInfo(filePath).Length,
         };
         game.AddRegion(GetRegion(n64Rom.CountryCode));
-
-        game.AddTitleName(n64Rom.Name);
+        var name = n64Rom.Name;
+        game.AddTitleName(name.Length > 0 ? name : Path.GetFileNameWithoutExtension(filePath));
         return game;
     }
 
@@ -128,7 +127,7 @@ public class Nintendo64RomMetadata
     {
         get
         {
-            return Encoding.ASCII.GetString(RawRom, 0x20, 0x14).TrimEnd(' ');
+            return Encoding.ASCII.GetString(RawRom, 0x20, 0x14).TrimEnd(' ', (char)0).Trim();
         }
         set
         {
@@ -137,16 +136,14 @@ public class Nintendo64RomMetadata
             Buffer.BlockCopy(data, 0, RawRom, 0x20, Math.Min(0x14, data.Length));
         }
     }
-    public string Developer
+    /// <summary>Media type, cart ID and country (0x3B-0x3E), or null when they are not printable letters/digits (homebrew).</summary>
+    public string? GameCode
     {
         get
         {
-            return BitConverter.ToChar(RawRom, 0x3B).ToString();
-        }
-        set
-        {
-            if (value != null && value.Length > 0)
-                RawRom[0x3B] = (byte)value[0];
+            for (int i = 0x3B; i < 0x3F; i++)
+                if (!char.IsAsciiLetterOrDigit((char)RawRom[i])) return null;
+            return Encoding.ASCII.GetString(RawRom, 0x3B, 4);
         }
     }
     public string CartID

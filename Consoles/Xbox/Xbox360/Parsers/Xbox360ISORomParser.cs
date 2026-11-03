@@ -22,9 +22,9 @@ public class Xbox360ISORomParser : IRomParser<Xbox360Console>
             IsoDetailsArgs args = new(path, FileUtils.GetTempDirectory(), Xbox360Configuration.GetXexToolPath());
             DoWorkEventArgs workargs = new(args);
 
-            IsoDetails isoDetails = new();
+            using IsoDetails isoDetails = new();
             results = isoDetails.IsoDetails_DoWork(workargs);
-            if (results is null)
+            if (results is null || results.ConsolePlatform != IsoDetailsPlatform.Xbox360)
                 return Task.FromResult(list);
             Xbox360Game Xbox360rom = new();
             Xbox360rom.AddTitleName(results.Name.RemoveTrailingNullTerminators());

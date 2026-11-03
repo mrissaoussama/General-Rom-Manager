@@ -14,6 +14,7 @@ public class ConfigurationTests : IDisposable
 
     public void Dispose()
     {
+        RomManagerConfiguration.BaseFolderOverride = TestEnvironment.BaseFolder;
         RomManagerConfiguration.Load("config.json");
         Directory.Delete(_dir, recursive: true);
     }
@@ -28,6 +29,8 @@ public class ConfigurationTests : IDisposable
     [Fact]
     public void MissingKeys_UseDefaults_AndSetKeysWin()
     {
+        // This test checks the configured BaseDirectory itself (Dispose puts the tests' override back).
+        RomManagerConfiguration.BaseFolderOverride = null;
         RomManagerConfiguration.Load(Write($$"""
             {
               "GlobalPaths": { "BaseDirectory": "{{_dir.Replace("\\", "\\\\")}}", "Cache": "MyCache" },
@@ -81,5 +84,15 @@ public class ConfigurationTests : IDisposable
         var absolute = Path.Combine(_dir, "tools", "chdman.exe");
         RomManagerConfiguration.UnderBase(absolute).Should().Be(absolute);
         RomManagerConfiguration.UnderBase(null, "Tools/x").Should().Be(Path.Combine(RomManagerConfiguration.BaseFolder, "Tools/x"));
+    }
+
+    [Fact]
+    public void Tests_NeverUseTheRealBaseFolder()
+    {
+        RomManagerConfiguration.Load("config.json");
+
+        RomManagerConfiguration.BaseFolder.Should().Be(TestEnvironment.BaseFolder);
+        RomManagerConfiguration.GetPluginDataPath().Should().Be(Path.Combine(TestEnvironment.BaseFolder, "PluginData"));
+        AvaloniaUI.Utils.Settings.Store.Path.Should().StartWith(TestEnvironment.Root);
     }
 }

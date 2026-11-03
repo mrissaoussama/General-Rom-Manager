@@ -49,11 +49,6 @@ public  class ConsoleManager<T> :IConsoleManager<T>, IHasContextMenuActions wher
         return roms;
     }
 
-    public virtual Task IdentifyRomFromHash(string file)
-    {
-        return Task.CompletedTask;
-    }
-
 
     public virtual async Task Setup()
     {

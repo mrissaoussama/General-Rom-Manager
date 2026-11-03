@@ -68,7 +68,7 @@ public sealed class PlaylistsPlugin : IPlugin
 
     internal static List<Rom> Playable(IEnumerable<Rom> roms) =>
         [.. roms.Where(IsPlayable).DistinctBy(r => r.Path, OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase)
-            .OrderBy(Label, StringComparer.CurrentCultureIgnoreCase)];
+            .OrderBy(Label, StringComparer.OrdinalIgnoreCase)];
 
     internal static string Label(Rom rom) =>
         rom.Titles?.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t.Value))?.Value?.Trim() ?? Path.GetFileNameWithoutExtension(rom.Path) ?? "";

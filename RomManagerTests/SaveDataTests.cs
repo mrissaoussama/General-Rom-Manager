@@ -79,7 +79,7 @@ public sealed class SaveDataTests : IDisposable
         Write("saves/ULES00590DATA00/NEW.BIN");
 
         SaveData.Contents(zip).Select(c => c.Path).Should().Equal(file, folder);
-        SaveData.Restore(zip);
+        SaveData.Restore(zip, new SaveRestoreTargets([Path.Combine(_dir, "saves")], [file]), Path.Combine(_dir, "before.zip"));
 
         File.ReadAllText(file).Should().Be("file v1");
         File.ReadAllText(folderFile).Should().Be("folder v1");

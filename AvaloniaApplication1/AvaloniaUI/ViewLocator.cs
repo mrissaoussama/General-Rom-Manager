@@ -30,6 +30,7 @@ public class ViewLocator : IDataTemplate
             OnboardingViewModel => new Views.DialogViews.OnboardingView(),
             AddToLibraryViewModel => new Views.DialogViews.AddToLibraryView(),
             ChooseFolderDialogViewModel => new Views.DialogViews.ChooseFolderDialogView(),
+            CloseWhileBusyDialogViewModel => new Views.DialogViews.CloseWhileBusyDialogView(),
             _ => null,
         };
         if (view is null) return new TextBlock { Text = "No view for " + param.GetType().Name };

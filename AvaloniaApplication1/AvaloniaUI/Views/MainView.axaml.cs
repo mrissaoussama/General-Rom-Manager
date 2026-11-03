@@ -43,11 +43,21 @@ public partial class MainView : UserControl
     {
         base.OnDataContextChanged(e);
         if (DataContext is not MainViewModel vm) return;
-        // Keep the log scrolled to the newest entry.
+        // Keep the log scrolled to the newest entry, once per batch, unless the user scrolled up to read.
         var list = this.FindControl<ListBox>("LogList")!;
-        vm.Log.Lines.CollectionChanged += (_, _) =>
+        if (_logVm is not null) _logVm.LinesAppended -= _scrollLog;
+        _logVm = vm.Log;
+        _scrollLog = () =>
         {
-            if (vm.Log.Lines.Count > 0) list.ScrollIntoView(vm.Log.Lines.Count - 1);
+            if (vm.Log.Lines.Count > 0 && IsAtBottom(list)) list.ScrollIntoView(vm.Log.Lines.Count - 1);
         };
+        vm.Log.LinesAppended += _scrollLog;
     }
+
+    private LogViewModel? _logVm;
+    private Action? _scrollLog;
+
+    // Within a couple of lines of the end (or nothing to scroll yet).
+    private static bool IsAtBottom(ListBox list) =>
+        list.Scroll is not { } scroll || scroll.Extent.Height - scroll.Offset.Y - scroll.Viewport.Height < 40;
 }

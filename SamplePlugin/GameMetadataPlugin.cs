@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using RomManagerShared.Base;
 
-[assembly: PluginApiVersion(PluginApi.Version)]
+[assembly: PluginApiVersion(PluginApi.Version, PluginApi.Minor)]
 
 namespace SamplePlugin;
 
@@ -98,19 +98,22 @@ public sealed class GameMetadataPlugin : IPlugin, ILibraryHooks, IPluginSettings
         {
             ct.ThrowIfCancellationRequested();
             context.Progress.Report(i * 80.0 / games.Count);
+            // One game's failure (a timeout, a server error, an odd answer) costs that game only.
             try
             {
                 if (await LookUpAsync(apiKey, Title(games[i])!, ct) is { } match) found.Add((games[i], match));
             }
-            catch (HttpRequestException ex)
+            catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException
+                                       || (ex is TaskCanceledException && !ct.IsCancellationRequested))
             {
                 context.Logger.LogWarning("RAWG lookup failed for '{Title}': {Message}", Title(games[i]), ex.Message);
-                if (ex.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+                if (ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden })
                 {
                     await context.ShowMessageAsync("RAWG", "RAWG refused the API key. Check it in Settings → Plugins → GameMetadataFetcher.");
                     return;
                 }
             }
+            await Task.Delay(250, ct); // stay well under RAWG's rate limit
         }
 
         if (found.Count == 0)
@@ -133,16 +136,24 @@ public sealed class GameMetadataPlugin : IPlugin, ILibraryHooks, IPluginSettings
             ct.ThrowIfCancellationRequested();
             context.Progress.Report(80 + i * 20.0 / found.Count);
             var (rom, match) = found[i];
-            await context.UpdateMetadataAsync(rom, new RomMetadata
+            try
             {
-                Title = replaceTitles ? match.Name : null,
-                Description = string.IsNullOrWhiteSpace(match.DescriptionRaw) ? null : match.DescriptionRaw,
-                Developer = match.Developers?.FirstOrDefault()?.Name,
-                Publisher = match.Publishers?.FirstOrDefault()?.Name,
-                ReleaseDate = DateOnly.TryParse(match.Released, System.Globalization.CultureInfo.InvariantCulture, out var date) ? date : null,
-                Genres = match.GenreList is { Count: > 0 } g ? [.. g.Select(x => x.Name)] : null,
-                CoverImage = covers ? await DownloadCoverAsync(match.BackgroundImage, context, ct) : null,
-            }, ct);
+                await context.UpdateMetadataAsync(rom, new RomMetadata
+                {
+                    Title = replaceTitles ? match.Name : null,
+                    Description = string.IsNullOrWhiteSpace(match.DescriptionRaw) ? null : match.DescriptionRaw,
+                    Developer = match.Developers?.FirstOrDefault()?.Name,
+                    Publisher = match.Publishers?.FirstOrDefault()?.Name,
+                    ReleaseDate = DateOnly.TryParse(match.Released, System.Globalization.CultureInfo.InvariantCulture, out var date) ? date : null,
+                    Genres = match.GenreList is { Count: > 0 } g ? [.. g.Select(x => x.Name)] : null,
+                    CoverImage = covers ? await DownloadCoverAsync(match.BackgroundImage, context, ct) : null,
+                }, ct);
+            }
+            catch (ArgumentException ex)
+            {
+                // e.g. a cover that is not an image: skip this game, keep the others.
+                context.Logger.LogWarning("RAWG: cannot save the metadata of '{Title}': {Message}", Title(rom), ex.Message);
+            }
         }
         context.Progress.Report(100);
     }
@@ -151,11 +162,30 @@ public sealed class GameMetadataPlugin : IPlugin, ILibraryHooks, IPluginSettings
     private async Task<RawgGame?> LookUpAsync(string apiKey, string title, CancellationToken ct)
     {
         var key = Uri.EscapeDataString(apiKey);
-        var search = await _http!.GetFromJsonAsync<RawgSearchResponse>(
+        var search = await GetJsonAsync<RawgSearchResponse>(
             $"https://api.rawg.io/api/games?key={key}&search={Uri.EscapeDataString(title)}&page_size=1", ct);
         if (search?.Results.FirstOrDefault() is not { } hit) return null;
-        var details = await _http!.GetFromJsonAsync<RawgGame>($"https://api.rawg.io/api/games/{hit.Id}?key={key}", ct);
+        var details = await GetJsonAsync<RawgGame>($"https://api.rawg.io/api/games/{hit.Id}?key={key}", ct);
         return details ?? hit;
+    }
+
+    // GET with back-off: on 429 Too Many Requests waits as long as Retry-After says (or 1, 2, 4 s), up to three times.
+    private async Task<T?> GetJsonAsync<T>(string url, CancellationToken ct)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            using var response = await _http!.SendAsync(request, ct);
+            if (response.StatusCode == System.Net.HttpStatusCode.TooManyRequests && attempt < 3)
+            {
+                var retryAfter = response.Headers.RetryAfter;
+                var wait = retryAfter?.Delta ?? (retryAfter?.Date is { } at ? at - DateTimeOffset.UtcNow : TimeSpan.FromSeconds(1 << attempt));
+                await Task.Delay(wait < TimeSpan.Zero ? TimeSpan.Zero : wait > TimeSpan.FromSeconds(30) ? TimeSpan.FromSeconds(30) : wait, ct);
+                continue;
+            }
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<T>(ct);
+        }
     }
 
     private async Task<byte[]?> DownloadCoverAsync(string? url, IPluginContext context, CancellationToken ct)
@@ -164,7 +194,7 @@ public sealed class GameMetadataPlugin : IPlugin, ILibraryHooks, IPluginSettings
         // RAWG serves resized copies: 640 px wide is plenty for a cover card.
         url = url.Replace("/media/games/", "/media/resize/640/-/games/", StringComparison.Ordinal);
         try { return await _http!.GetByteArrayAsync(url, ct); }
-        catch (HttpRequestException ex)
+        catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
         {
             context.Logger.LogWarning("RAWG cover download failed: {Message}", ex.Message);
             return null;

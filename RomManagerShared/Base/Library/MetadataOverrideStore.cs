@@ -96,6 +96,44 @@ public sealed class MetadataOverrideStore(AppDbContext db)
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>
+    /// Points the overrides of roms without a title ID (keyed by path) at their new location after a rename or move.
+    /// A folder move re-keys every rom inside it. An override already keyed at the new path is left alone.
+    /// Returns how many overrides were re-keyed.
+    /// </summary>
+    public async Task<int> RekeyPathsAsync(IEnumerable<PathMove> moves, CancellationToken ct = default)
+    {
+        var list = moves.Where(m => !string.Equals(m.From, m.To, StringComparison.Ordinal)).ToList();
+        if (list.Count == 0) return 0;
+        var rows = await db.RomMetadataOverrides.Where(o => o.RomKey.StartsWith("path:")).ToListAsync(ct);
+        if (rows.Count == 0) return 0;
+        var taken = rows.Select(r => (r.Console, r.RomKey, r.RomType)).ToHashSet();
+        int changed = 0;
+        foreach (var row in rows)
+        {
+            var path = row.RomKey["path:".Length..];
+            foreach (var move in list)
+            {
+                string? newPath = null;
+                if (string.Equals(path, move.From, Utils.FileUtils.PathComparison))
+                    newPath = move.To;
+                else if (move.IsDirectory && path.StartsWith(Path.TrimEndingDirectorySeparator(move.From) + Path.DirectorySeparatorChar, Utils.FileUtils.PathComparison))
+                    newPath = Path.Combine(move.To, Path.GetRelativePath(move.From, path));
+                if (newPath is null) continue;
+                var newKey = "path:" + newPath;
+                if (taken.Add((row.Console, newKey, row.RomType)))
+                {
+                    taken.Remove((row.Console, row.RomKey, row.RomType));
+                    row.RomKey = newKey;
+                    changed++;
+                }
+                break;
+            }
+        }
+        if (changed > 0) await db.SaveChangesAsync(ct);
+        return changed;
+    }
+
     private static async Task<string> SaveCoverAsync(byte[] image, string directory, CancellationToken ct)
     {
         if (image.Length > MaxCoverBytes) throw new ArgumentException($"Cover image is larger than {MaxCoverBytes / 1024 / 1024} MB");

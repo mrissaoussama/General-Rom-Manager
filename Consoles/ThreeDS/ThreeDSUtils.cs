@@ -2,8 +2,38 @@
 
 namespace RomManagerShared.ThreeDS;
 
+/// <summary>A <see cref="SkyEditor.IO.Binary.BinaryFile"/> over a read-only stream that keeps the file name
+/// (the vendored reader recognises CIAs by their extension).</summary>
+internal sealed class ReadOnlyBinaryFile : SkyEditor.IO.Binary.BinaryFile
+{
+    public ReadOnlyBinaryFile(string path) : base(RomManagerShared.Utils.FileUtils.OpenRead(path))
+    {
+        Filename = path;
+    }
+}
+
 public class ThreeDSUtils
 {
+    /// <summary>
+    /// Opens a 3DS file with the vendored reader over a read-only, shared stream (its own path-based open
+    /// memory-maps the file read/write). The returned rom owns the stream.
+    /// </summary>
+    public static async Task<DotNet3dsToolkit.ThreeDsRom> OpenReadOnly(string path)
+    {
+        var file = new ReadOnlyBinaryFile(path);
+        var rom = new DotNet3dsToolkit.ThreeDsRom(file); // disposes the file and its temp folder
+        try
+        {
+            await rom.OpenFile(file);
+            return rom;
+        }
+        catch
+        {
+            rom.Dispose();
+            throw;
+        }
+    }
+
     /// <summary>
     /// GameTDB box art for a product code such as <c>CTR-P-AMKE</c> (the last 4 characters are the game code; its
     /// last letter is the region); null when the code is not one.

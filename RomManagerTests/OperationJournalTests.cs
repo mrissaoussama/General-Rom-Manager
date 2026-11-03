@@ -19,7 +19,7 @@ public class OperationJournalTests : IDisposable
 
     private static async Task WaitFinished(QueuedOperation op)
     {
-        for (int i = 0; i < 200 && !op.IsFinished; i++) await Task.Delay(20, TestContext.Current.CancellationToken);
+        await TestWait.Finished(op);
         op.State.Should().Be(OperationState.Completed);
     }
 

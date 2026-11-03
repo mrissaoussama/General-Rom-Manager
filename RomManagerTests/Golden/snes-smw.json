@@ -14,6 +14,7 @@
           "Value": "SUPER MARIOWORLD"
         }
       ],
+      "Path": "<fixture>/smw.sfc",
       "Size": 524288,
       "NumberOfPlayers": 0,
       "IsDemo": false,
