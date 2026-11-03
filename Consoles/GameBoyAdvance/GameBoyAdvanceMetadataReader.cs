@@ -16,7 +16,7 @@ public class GameBoyAdvanceMetadataReader
     public static GameBoyAdvanceMetadata GetMetadata(string path)
     {
         byte[] gbaHeader;
-        using (FileStream fileStream = new(path, FileMode.Open, FileAccess.Read))
+        using (FileStream fileStream = RomManagerShared.Utils.FileUtils.OpenRead(path))
         {
             gbaHeader = new byte[HEADER_LENGTH];
             fileStream.ReadExactly(gbaHeader, 0, HEADER_LENGTH);

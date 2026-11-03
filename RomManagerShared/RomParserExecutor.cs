@@ -24,11 +24,6 @@ public class RomParserExecutor<T> : IRomParserExecutor where T : GamingConsole
         Parsers = [.. titleparsers.OrderByDescending(p => p.Extensions.Count)];
     }
 
-    public void AddParser(IRomParser<T> parser)
-    {
-        Parsers.Add(parser);
-        Parsers = [.. Parsers.OrderByDescending(p => p.Extensions.Count)];
-    }
     public async Task<List<Rom>> ExecuteParsers(string file) => await ExecuteParsers(file, CancellationToken.None);
 
     /// <summary>Parses <paramref name="file"/> and returns the roms with what the parsers logged.</summary>

@@ -260,8 +260,8 @@ public class WadInfo
     /// Creates the Common Key
     /// </summary>
     /// <param name="fat">Must be "45e"</param>
-    /// <param name="destination">Destination Path</param>
-    public static void CreateCommonKey(string fat)
+    /// <remarks>Kept in memory: nothing is written to disk.</remarks>
+    public static byte[] CreateCommonKey(string fat)
     {
         //What an effort, lol
         byte[] encryptedwater = [0x4d, 0x89, 0x21, 0x34, 0x62, 0x81, 0xe4, 0x02, 0x37, 0x36, 0xc4, 0xb4, 0xde, 0x40, 0x32, 0xab];
@@ -298,9 +298,47 @@ public class WadInfo
         int count = -1;
         for (int i = 0; i < 32; i += 2)
             cheese[++count] = byte.Parse(water.Remove(0, i).Remove(2), System.Globalization.NumberStyles.HexNumber);
-        try { Directory.CreateDirectory(Path.GetDirectoryName(WiiConfiguration.GetWadCommonKeyPath())!); } catch { /* best-effort */ }
-        using FileStream keystream = new(WiiConfiguration.GetWadCommonKeyPath(), FileMode.Create);
-        keystream.Write(cheese, 0, cheese.Length);
+        return cheese;
+    }
+
+    private static readonly Lazy<byte[]> CommonKey = new(() => CreateCommonKey("45e"));
+
+    /// <summary>
+    /// Reads only what title parsing needs: header, certificates, ticket, TMD and the contents up to and including
+    /// the banner content (index 0), instead of the whole WAD.
+    /// </summary>
+    public static byte[] LoadWadHeadAndBanner(string path)
+    {
+        using var fs = FileUtils.OpenRead(path);
+        var header = new byte[Headersize];
+        fs.ReadExactly(header);
+        long contentPos = (long)Headersize + AddPadding(GetCertSize(header)) + AddPadding(GetTikSize(header)) + AddPadding(GetTmdSize(header));
+        if (contentPos > fs.Length || contentPos > int.MaxValue)
+            throw new InvalidDataException("not a WAD (sizes past the end of the file)");
+
+        var head = ReadPrefix(fs, (int)contentPos);
+        if (!IsThisWad(head)) return head;
+        var contents = new WadInfo().GetContentInfo(head);
+        long needed = contentPos;
+        for (int i = 0; i < contents.GetLength(0); i++)
+        {
+            int size = Convert.ToInt32(contents[i, 3], System.Globalization.CultureInfo.InvariantCulture);
+            if (contents[i, 1] == "00000000")
+            {
+                needed += AddPadding(size, 16);
+                break;
+            }
+            needed += AddPadding(size);
+        }
+        return ReadPrefix(fs, (int)Math.Min(Math.Min(needed, fs.Length), int.MaxValue));
+    }
+
+    private static byte[] ReadPrefix(FileStream fs, int length)
+    {
+        var data = new byte[length];
+        fs.Position = 0;
+        fs.ReadExactly(data);
+        return data;
     }
     /// <summary>
     /// Decrypts the given content
@@ -361,9 +399,6 @@ public class WadInfo
     /// <returns></returns>
     public string[] GetChannelTitles(byte[] wadfile)
     {
-        if (!File.Exists(WiiConfiguration.GetWadCommonKeyPath()))
-        { CreateCommonKey("45e"); }
-        if (File.Exists(WiiConfiguration.GetWadCommonKeyPath()))
         {
             string channeltype = GetChannelType(wadfile, 0);
             if (!channeltype.Contains("System:"))
@@ -439,7 +474,6 @@ public class WadInfo
             }
             else return new string[8];
         }
-        else return new string[8];
     }
     /// <summary>
     /// Returns the title for each language of a 00.app file
@@ -905,14 +939,7 @@ public class WadInfo
     /// <returns></returns>
     public byte[] GetTitleKey(byte[] wadtik)
     {
-        byte[] commonkey = new byte[16];
-        if (File.Exists(WiiConfiguration.GetWadCommonKeyPath()))
-        { commonkey = LoadFileToByteArray(WiiConfiguration.GetWadCommonKeyPath()); }
-        else
-        {
-            CreateCommonKey("45e");
-            commonkey = LoadFileToByteArray(WiiConfiguration.GetWadCommonKeyPath());
-        }
+        byte[] commonkey = CommonKey.Value;
         byte[] encryptedkey = new byte[16];
         byte[] iv = new byte[16];
         int tikpos = 0;

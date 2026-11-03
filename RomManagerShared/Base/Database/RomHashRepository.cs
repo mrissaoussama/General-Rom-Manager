@@ -12,78 +12,35 @@ public class RomHashRepository
         _context = context ?? throw new ArgumentNullException(nameof(context));
         RomHashes = context.RomHashes;
     }
-    public async Task AddIfNewRange(IEnumerable<RomHash> romHashes)
+
+    /// <summary>
+    /// Stores the hashes not already there (same file name, extension and value), with one query and one save.
+    /// Returns how many were added.
+    /// </summary>
+    public async Task<int> AddIfNewRange(IEnumerable<RomHash> romHashes, CancellationToken ct = default)
     {
-        int addedCount = 0;
+        var incoming = romHashes
+            .Where(h => !string.IsNullOrEmpty(h.Value))
+            .DistinctBy(h => (h.Filename, h.Extension, h.Value))
+            .ToList();
+        if (incoming.Count == 0) return 0;
 
-        foreach (var romHash in romHashes)
+        var values = incoming.Select(h => h.Value).Distinct().ToList();
+        var existing = new HashSet<(string?, string?, string)>();
+        // SQLite caps the number of parameters per statement: query in chunks.
+        foreach (var chunk in values.Chunk(500))
         {
-            var existingRomHash = RomHashes.FirstOrDefault(rh =>
-                rh.Filename == romHash.Filename &&
-                rh.Extension == romHash.Extension &&
-                rh.Value == romHash.Value);
-
-            // If no RomHash with the same filename, extension, and value exists, add the new RomHash
-            if (existingRomHash == null)
-            {
-                await RomHashes.AddAsync(romHash);
-                addedCount++;
-            }
-             await _context.SaveChangesAsync();
-
+            var rows = await RomHashes.AsNoTracking()
+                .Where(h => chunk.Contains(h.Value))
+                .Select(h => new { h.Filename, h.Extension, h.Value })
+                .ToListAsync(ct);
+            foreach (var row in rows) existing.Add((row.Filename, row.Extension, row.Value));
         }
 
-    }
-    public async Task<int> AddIfNew(RomHash romHash)
-    {
-        // Check if a RomHash with the same filename, extension, and value already exists
-        var existingRomHash = RomHashes.FirstOrDefault(rh =>
-            rh.Filename == romHash.Filename &&
-            rh.Extension == romHash.Extension &&
-            rh.Value == romHash.Value);
-
-        // If no RomHash with the same filename, extension, and value exists, add the new RomHash
-        if (existingRomHash == null)
-        {
-            RomHashes.Add(romHash);
-            return await _context.SaveChangesAsync();
-        }
-        return 0;
-    }
-    // Method to get a RomHash by its ID
-    public RomHash? GetRomHashById(int id)
-    {
-        return RomHashes.FirstOrDefault(rh => rh.Id == id);
-    }
-
-    // Method to get a RomHash by its Value
-    public RomHash? GetRomHashByValue(string value)
-    {
-        return RomHashes.FirstOrDefault(rh => rh.Value == value);
-    }
-
-    // Method to get a collection of RomHashes by Filename
-    public IEnumerable<RomHash> GetRomHashesByFilename(string filename)
-    {
-        return RomHashes.Where(rh => rh.Filename == filename);
-    }
-
-    // Method to get a collection of RomHashes by Extension
-    public IEnumerable<RomHash> GetRomHashesByExtension(string extension)
-    {
-        return RomHashes.Where(rh => rh.Extension == extension);
-    }
-
-    // Method to get a collection of RomHashes by Filename and guaranteeing a specific RomHashProperty key or value
-    public IEnumerable<RomHash> GetRomHashesByFilenameWithProperty(string filename, string key, string value)
-    {
-        return RomHashes.Where(rh => rh.Filename == filename && rh.Properties != null && rh.Properties.Any(p => p.Key == key && p.Value == value));
-    }
-
-    // Method to get a collection of RomHashes by Extension and guaranteeing a specific RomHashProperty key or value
-    public IEnumerable<RomHash> GetRomHashesByExtensionWithProperty(string extension, string key, string value)
-    {
-        return RomHashes.Where(rh => rh.Extension == extension && rh.Properties != null && rh.Properties.Any(p => p.Key == key && p.Value == value));
+        var added = incoming.Where(h => !existing.Contains((h.Filename, h.Extension, h.Value))).ToList();
+        if (added.Count == 0) return 0;
+        await RomHashes.AddRangeAsync(added, ct);
+        await _context.SaveChangesAsync(ct);
+        return added.Count;
     }
 }
-

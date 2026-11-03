@@ -8,23 +8,29 @@ public sealed partial class LibraryViewModel : ConsoleViewModelBase
 {
     private readonly ObservableCollection<ConsoleViewModelBase> _consoles;
     private readonly Func<bool, Task> _scanAll;
+    private readonly Action _cancelAll;
     private bool _pending;
 
-    public LibraryViewModel(ObservableCollection<ConsoleViewModelBase> consoles, Func<bool, Task> scanAll, ImageCache? images)
+    /// <param name="scanAll">Scans every console (full rescan when true).</param>
+    /// <param name="cancelAll">Stops that scan and every console's own scan.</param>
+    public LibraryViewModel(ObservableCollection<ConsoleViewModelBase> consoles, Func<bool, Task> scanAll, ImageCache? images,
+        Action? cancelAll = null)
         : base("All consoles", images)
     {
         _consoles = consoles;
         _scanAll = scanAll;
-        Describe(new ConsoleDescriptor(typeof(GamingConsole), "All", "All consoles", "", "ALL"));
-        foreach (var c in consoles) c.PropertyChanged += OnConsoleChanged;
-        consoles.CollectionChanged += (_, e) =>
+        _cancelAll = cancelAll ?? (() =>
         {
-            foreach (ConsoleViewModelBase c in e.NewItems ?? Array.Empty<object>()) c.PropertyChanged += OnConsoleChanged;
-            foreach (ConsoleViewModelBase c in e.OldItems ?? Array.Empty<object>()) c.PropertyChanged -= OnConsoleChanged;
-            Schedule();
-        };
+            foreach (var c in consoles) c.CancelScan();
+        });
+        Describe(new ConsoleDescriptor(typeof(GamingConsole), "All", Strings.Library_AllConsoles, "", "ALL"));
+        // Kept alive by the collection's event.
+        _ = new ItemSubscriptions<ConsoleViewModelBase>(consoles, OnConsoleChanged, Schedule);
         Rebuild();
     }
+
+    // The rows belong to the console pages: their group keys are kept per page.
+    protected override bool OwnsRows => false;
 
     private void OnConsoleChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -39,12 +45,11 @@ public sealed partial class LibraryViewModel : ConsoleViewModelBase
         Dispatcher.UIThread.Post(Rebuild, DispatcherPriority.Background);
     }
 
-    private void Rebuild()
+    /// <summary>Re-collects the console pages' rows (one refresh; the selected rom stays selected).</summary>
+    public void Rebuild()
     {
         _pending = false;
-        var selected = SelectedRom;
-        Roms = new ObservableCollection<RomViewModel>(_consoles.SelectMany(c => c.Roms));
-        if (selected is not null && Roms.Contains(selected)) SelectedRom = selected;
+        SetRows([.. _consoles.SelectMany(c => c.Roms)]);
         StatusMessage = string.Format(Strings.Library_ROMsInConsoles, Roms.Count, _consoles.Count);
     }
 
@@ -52,7 +57,17 @@ public sealed partial class LibraryViewModel : ConsoleViewModelBase
 
     protected override Task LoadAsync(bool fullRescan) => _scanAll(fullRescan);
 
-    public override void RemoveRow(RomViewModel row) => (Owner(row) ?? (ConsoleViewModelBase)this).Roms.Remove(row);
+    /// <summary>Stops the all-consoles scan and every console's own scan.</summary>
+    public override void CancelScan() => _cancelAll();
+
+    public override void RemoveRows(IReadOnlyCollection<RomViewModel> rows)
+    {
+        foreach (var group in rows.GroupBy(Owner))
+        {
+            if (group.Key is { } owner) owner.RemoveRows([.. group]);
+            else base.RemoveRows([.. group]);
+        }
+    }
 
     public override void ReplaceRow(RomViewModel row) => Owner(row)?.ReplaceRow(row);
 
@@ -76,7 +91,8 @@ public sealed partial class LibraryViewModel : ConsoleViewModelBase
     public override IEnumerable<IConsoleRomAction> GetContextActionsForSelection(IEnumerable<Rom> selectedRoms)
     {
         var roms = selectedRoms.ToList();
-        var owners = Roms.Where(r => roms.Contains(r.RomSource)).Select(Owner).Distinct().ToList();
+        var selected = roms.ToHashSet(ReferenceEqualityComparer.Instance);
+        var owners = Roms.Where(r => selected.Contains(r.RomSource)).Select(Owner).Distinct().ToList();
         return owners is [{ } owner] ? owner.GetContextActionsForSelection(roms) : [];
     }
 

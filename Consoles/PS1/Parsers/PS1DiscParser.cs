@@ -21,8 +21,14 @@ public class PS1DiscParser : IRomParser<PS1Console>, IContentSniffer
                 return Task.FromResult<List<Rom>>([]);
 
             using var fs = FileUtils.OpenDiscImage(image);
-            var serial = new RawCdReader(fs).ReadBootExecutable();
-            if (serial is null)
+            var cnf = SystemCnf.Parse(new RawCdReader(fs).ReadRootFile("SYSTEM.CNF"));
+            if (cnf is { IsPs2: true })
+            {
+                AppLog.Info($"{Path.GetFileName(path)}: PS2 disc (SYSTEM.CNF has BOOT2)");
+                return Task.FromResult<List<Rom>>([]);
+            }
+            var serial = cnf?.Boot;
+            if (string.IsNullOrEmpty(serial))
                 return Task.FromResult<List<Rom>>([]);
 
             var game = new PS1Game { TitleID = serial, Path = path, Size = FileUtils.GetFileSize(image) };
@@ -37,17 +43,31 @@ public class PS1DiscParser : IRomParser<PS1Console>, IContentSniffer
         }
     }
 
-    // FILE "Game (Track 01).bin" BINARY
+    // FILE "Game (Track 01).bin" BINARY, or unquoted: FILE Game.bin BINARY
     private static string? FirstTrackFile(string cuePath)
     {
-        foreach (var line in File.ReadLines(cuePath))
+        using var stream = FileUtils.OpenRead(cuePath);
+        using var reader = new StreamReader(stream);
+        while (reader.ReadLine() is { } line)
         {
             var trimmed = line.Trim();
-            if (!trimmed.StartsWith("FILE", StringComparison.OrdinalIgnoreCase)) continue;
-            var start = trimmed.IndexOf('"');
-            var end = trimmed.LastIndexOf('"');
-            if (start < 0 || end <= start) continue;
-            return Path.Combine(Path.GetDirectoryName(cuePath)!, trimmed[(start + 1)..end]);
+            if (!trimmed.StartsWith("FILE", StringComparison.OrdinalIgnoreCase) || trimmed.Length < 5 || !char.IsWhiteSpace(trimmed[4])) continue;
+            var rest = trimmed[4..].Trim();
+            string name;
+            if (rest.StartsWith('"'))
+            {
+                var end = rest.IndexOf('"', 1);
+                if (end <= 1) continue;
+                name = rest[1..end];
+            }
+            else
+            {
+                // The file type (BINARY, MOTOROLA, WAVE…) is the last word.
+                var space = rest.LastIndexOf(' ');
+                name = space > 0 ? rest[..space].Trim() : rest;
+            }
+            if (name.Length == 0 || name.IndexOfAny(Path.GetInvalidPathChars()) >= 0) continue;
+            return Path.Combine(Path.GetDirectoryName(cuePath)!, name);
         }
         return null;
     }

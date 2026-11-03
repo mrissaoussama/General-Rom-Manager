@@ -9,7 +9,7 @@ using CommunityToolkit.Mvvm.Input;
 namespace AvaloniaUI.ViewModels;
 
 // ---------------------------------------------------------------------------
-// Single download entry observable from the UI
+// Single download entry observable from the UI. Only the UI thread changes it.
 // ---------------------------------------------------------------------------
 public partial class DownloadEntryViewModel : ObservableObject
 {
@@ -30,11 +30,13 @@ public partial class DownloadEntryViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(SpeedText))]
     private double _speedKbps;
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanPause))]
-    [NotifyPropertyChangedFor(nameof(CanResume))]
-    [NotifyPropertyChangedFor(nameof(CanRetry))]
+    [NotifyPropertyChangedFor(nameof(CanPause), nameof(CanResume), nameof(CanRetry), nameof(CanCancel), nameof(StatusText), nameof(IsActive))]
     private DownloadStatus _status = DownloadStatus.Queued;
-    [ObservableProperty] private string _errorMessage = string.Empty;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasError))]
+    private string _errorMessage = string.Empty;
+
+    public bool HasError => ErrorMessage.Length > 0;
 
     // ── Pause support ─────────────────────────────────────────────────────
     private volatile bool _pauseRequested;
@@ -51,8 +53,8 @@ public partial class DownloadEntryViewModel : ObservableObject
     /// <summary>Human-readable progress, e.g. "12.3 MB / 45.0 MB".</summary>
     public string ProgressText =>
         TotalBytes > 0
-            ? $"{FormatBytes(BytesReceived)} / {FormatBytes(TotalBytes)}"
-            : FormatBytes(BytesReceived);
+            ? $"{FileUtils.FormatFileSize(BytesReceived)} / {FileUtils.FormatFileSize(TotalBytes)}"
+            : FileUtils.FormatFileSize(BytesReceived);
 
     /// <summary>Human-readable speed, e.g. "1.5 MB/s".</summary>
     public string SpeedText =>
@@ -60,24 +62,35 @@ public partial class DownloadEntryViewModel : ObservableObject
             ? string.Format(Strings.DownloadManager_MBS, SpeedKbps / 1024.0)
             : string.Format(Strings.DownloadManager_KBS, SpeedKbps);
 
+    /// <summary>The status as shown in the Downloads panel.</summary>
+    public string StatusText => Status switch
+    {
+        DownloadStatus.Queued => Strings.Download_Queued,
+        DownloadStatus.Downloading => Strings.Download_Downloading,
+        DownloadStatus.Paused => Strings.Download_Paused,
+        DownloadStatus.Completed => Strings.Download_Completed,
+        DownloadStatus.Failed => Strings.Download_Failed,
+        DownloadStatus.Cancelled => Strings.Download_Cancelled,
+        _ => Status.ToString(),
+    };
+
+    /// <summary>Queued, downloading or paused (not finished).</summary>
+    public bool IsActive => Status is DownloadStatus.Queued or DownloadStatus.Downloading or DownloadStatus.Paused;
     /// <summary>Whether the Pause button should be visible.</summary>
     public bool CanPause => Status is DownloadStatus.Downloading or DownloadStatus.Queued;
     /// <summary>Whether the Resume button should be visible.</summary>
     public bool CanResume => Status == DownloadStatus.Paused;
     /// <summary>Whether the Retry button should be visible.</summary>
     public bool CanRetry => Status is DownloadStatus.Failed or DownloadStatus.Cancelled;
-
-    private static string FormatBytes(long bytes) =>
-        bytes switch
-        {
-            >= 1_073_741_824 => $"{bytes / 1_073_741_824.0:F1} GB",
-            >= 1_048_576     => $"{bytes / 1_048_576.0:F1} MB",
-            >= 1_024         => $"{bytes / 1_024.0:F1} KB",
-            _                => $"{bytes} B",
-        };
+    /// <summary>Whether the Cancel button should be visible.</summary>
+    public bool CanCancel => IsActive;
 
     [RelayCommand]
-    public void Cancel() => Cts.Cancel();
+    public void Cancel()
+    {
+        try { Cts.Cancel(); }
+        catch (ObjectDisposedException) { }
+    }
 
     [RelayCommand]
     public void Pause()
@@ -85,8 +98,6 @@ public partial class DownloadEntryViewModel : ObservableObject
         if (Status is not (DownloadStatus.Downloading or DownloadStatus.Queued)) return;
         _pauseRequested = true;
         Status = DownloadStatus.Paused;
-        OnPropertyChanged(nameof(CanPause));
-        OnPropertyChanged(nameof(CanResume));
     }
 
     [RelayCommand]
@@ -95,8 +106,6 @@ public partial class DownloadEntryViewModel : ObservableObject
         if (Status != DownloadStatus.Paused) return;
         _pauseRequested = false;
         Status = DownloadStatus.Downloading;
-        OnPropertyChanged(nameof(CanPause));
-        OnPropertyChanged(nameof(CanResume));
     }
 
     [RelayCommand]
@@ -111,9 +120,6 @@ public partial class DownloadEntryViewModel : ObservableObject
         SpeedKbps = 0;
         ErrorMessage = string.Empty;
         Status = DownloadStatus.Queued;
-        OnPropertyChanged(nameof(CanPause));
-        OnPropertyChanged(nameof(CanResume));
-        OnPropertyChanged(nameof(CanRetry));
         await RetryCallback();
     }
 }
@@ -133,6 +139,9 @@ public enum DownloadStatus
 // ---------------------------------------------------------------------------
 public partial class DownloadManagerViewModel : ObservableObject
 {
+    /// <summary>No data for this long while downloading: the download fails instead of hanging.</summary>
+    public static TimeSpan IdleTimeout { get; set; } = TimeSpan.FromSeconds(60);
+
     public ObservableCollection<DownloadEntryViewModel> Downloads { get; } = new();
 
     [ObservableProperty] private bool _isPanelExpanded = Settings.Instance.IsDownloadPanelExpanded;
@@ -191,6 +200,12 @@ public partial class DownloadManagerViewModel : ObservableObject
             d.ResumeCommand.Execute(null);
     }
 
+    /// <summary>Cancels every download that has not finished.</summary>
+    public void CancelAll()
+    {
+        foreach (var d in Downloads.Where(d => d.IsActive).ToList()) d.Cancel();
+    }
+
     [RelayCommand]
     private void TogglePanel() => IsPanelExpanded = !IsPanelExpanded;
 
@@ -200,31 +215,31 @@ public partial class DownloadManagerViewModel : ObservableObject
     static DownloadManagerViewModel()
     {
         var handler = new HttpClientHandler { AutomaticDecompression = System.Net.DecompressionMethods.All };
+        // Per-request timeouts (headers, then idle reads) below: a large file may legitimately take long overall.
         _http = new HttpClient(handler) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("RomManager/1.0");
         _http.DefaultRequestHeaders.Accept.ParseAdd("*/*");
     }
 
     /// <summary>
+    /// Returns true if a download for the given destination is already queued or in progress.
+    /// </summary>
+    public bool IsAlreadyQueued(string destinationPath)
+        => Downloads.Any(d => string.Equals(d.DestinationPath, destinationPath, StringComparison.OrdinalIgnoreCase) && d.IsActive);
+
+    /// <summary>
     /// Enqueues and immediately starts downloading <paramref name="url"/> to
     /// <paramref name="destinationPath"/>.  Progress is reflected on the
     /// returned <see cref="DownloadEntryViewModel"/>.
     /// </summary>
-    /// <summary>
-    /// Returns true if a download for the given destination is already queued or in progress.
-    /// </summary>
-    public bool IsAlreadyQueued(string destinationPath)
-        => Downloads.Any(d => string.Equals(d.DestinationPath, destinationPath, StringComparison.OrdinalIgnoreCase)
-                           && d.Status is DownloadStatus.Queued or DownloadStatus.Downloading or DownloadStatus.Paused);
-
-    public async Task<DownloadEntryViewModel> DownloadAsync(
+    public Task<DownloadEntryViewModel> DownloadAsync(
         string url,
         string destinationPath,
         string? displayName = null)
     {
         // Prevent duplicate downloads to the same destination
         if (IsAlreadyQueued(destinationPath))
-            return Downloads.First(d => string.Equals(d.DestinationPath, destinationPath, StringComparison.OrdinalIgnoreCase));
+            return Task.FromResult(Downloads.First(d => string.Equals(d.DestinationPath, destinationPath, StringComparison.OrdinalIgnoreCase)));
 
         string fileName;
         try { fileName = displayName ?? Path.GetFileName(new Uri(url).LocalPath); }
@@ -237,85 +252,107 @@ public partial class DownloadManagerViewModel : ObservableObject
         entry.RetryCallback = () => RequeueDownloadAsync(entry);
 
         _ = Task.Run(() => RunDownloadAsync(entry, url, destinationPath));
-        return entry;
+        return Task.FromResult(entry);
     }
 
     private Task RequeueDownloadAsync(DownloadEntryViewModel entry)
     {
         if (entry.SourceUrl is null || entry.DestinationPath is null) return Task.CompletedTask;
+        OnPropertyChanged(nameof(ActiveCount));
         _ = Task.Run(() => RunDownloadAsync(entry, entry.SourceUrl, entry.DestinationPath));
         return Task.CompletedTask;
     }
 
-    private async Task RunDownloadAsync(DownloadEntryViewModel entry, string url, string destPath)
+    // Entries are bound to the UI: every change goes through the UI thread.
+    private static Task OnUi(Action change)
+    {
+        if (!Avalonia.Threading.Dispatcher.UIThread.CheckAccess())
+            return Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(change).GetTask();
+        change();
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Downloads to "&lt;destination&gt;.part" and moves it into place when complete.</summary>
+    internal async Task RunDownloadAsync(DownloadEntryViewModel entry, string url, string destPath)
     {
         var ct = entry.Cts.Token;
+        var part = destPath + ".part";
+        var timedOut = false;
         try
         {
             if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(destPath))
                 throw new ArgumentException("URL or destination path is empty.");
 
-            entry.Status = DownloadStatus.Downloading;
+            await OnUi(() => entry.Status = DownloadStatus.Downloading);
 
-            using var response = await _http.GetAsync(url,
-                HttpCompletionOption.ResponseHeadersRead, ct);
+            // Each step gets its own deadline; the user's Cancel still cancels everything.
+            using var step = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            step.CancelAfter(IdleTimeout);
+            HttpResponseMessage response;
+            try { response = await _http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, step.Token); }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { timedOut = true; throw; }
+            using var responseOwner = response;
             response.EnsureSuccessStatusCode();
 
             var totalBytes = response.Content.Headers.ContentLength ?? 0L;
-
-            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
-            {
-                entry.TotalBytes = totalBytes;
-            });
+            await OnUi(() => entry.TotalBytes = totalBytes);
 
             var dir = Path.GetDirectoryName(destPath);
             if (!string.IsNullOrEmpty(dir))
                 Directory.CreateDirectory(dir);
 
-            using var stream = await response.Content.ReadAsStreamAsync(ct);
-            using var file   = File.Create(destPath);
-
-            var buffer    = new byte[81_920]; // 80 KB chunks
             long received = 0L;
-            var sw        = Stopwatch.StartNew();
-            long lastBytes = 0L;
-            var lastTick   = sw.Elapsed;
-            int read;
-
-            while ((read = await stream.ReadAsync(buffer, ct)) > 0)
+            await using (var stream = await response.Content.ReadAsStreamAsync(ct))
+            await using (var file = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None))
             {
-                await file.WriteAsync(buffer.AsMemory(0, read), ct);
-                received += read;
+                var buffer    = new byte[81_920]; // 80 KB chunks
+                var sw        = Stopwatch.StartNew();
+                long lastBytes = 0L;
+                var lastTick   = sw.Elapsed;
 
-                // Handle pause: spin until resumed or cancelled
-                while (entry.IsPauseRequested && !ct.IsCancellationRequested)
-                    await Task.Delay(200, ct);
-                if (ct.IsCancellationRequested) break;
-
-                // Throttle UI updates to ~10 Hz
-                var now = sw.Elapsed;
-                if ((now - lastTick).TotalMilliseconds >= 100)
+                while (true)
                 {
-                    var deltaSec  = (now - lastTick).TotalSeconds;
-                    var deltaBytes = received - lastBytes;
-                    var kbps       = deltaSec > 0 ? deltaBytes / deltaSec / 1024.0 : 0;
-                    lastTick  = now;
-                    lastBytes = received;
+                    step.CancelAfter(IdleTimeout);
+                    int read;
+                    try { read = await stream.ReadAsync(buffer, step.Token); }
+                    catch (OperationCanceledException) when (!ct.IsCancellationRequested) { timedOut = true; throw; }
+                    if (read <= 0) break;
+                    await file.WriteAsync(buffer.AsMemory(0, read), ct);
+                    received += read;
 
-                    var snap = (received, totalBytes, kbps);
-                    await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
+                    // Paused: wait until resumed or cancelled (no idle timeout while paused).
+                    while (entry.IsPauseRequested && !ct.IsCancellationRequested)
                     {
-                        entry.BytesReceived   = snap.received;
-                        entry.ProgressPercent = snap.totalBytes > 0
-                            ? snap.received * 100.0 / snap.totalBytes
-                            : 0;
-                        entry.SpeedKbps = snap.kbps;
-                        // ProgressText/SpeedText update via [NotifyPropertyChangedFor]
-                    });
+                        step.CancelAfter(Timeout.InfiniteTimeSpan);
+                        await Task.Delay(200, ct);
+                    }
+                    ct.ThrowIfCancellationRequested();
+
+                    // Throttle UI updates to ~10 Hz
+                    var now = sw.Elapsed;
+                    if ((now - lastTick).TotalMilliseconds >= 100)
+                    {
+                        var deltaSec  = (now - lastTick).TotalSeconds;
+                        var deltaBytes = received - lastBytes;
+                        var kbps       = deltaSec > 0 ? deltaBytes / deltaSec / 1024.0 : 0;
+                        lastTick  = now;
+                        lastBytes = received;
+
+                        var snap = (received, totalBytes, kbps);
+                        _ = OnUi(() =>
+                        {
+                            entry.BytesReceived   = snap.received;
+                            entry.ProgressPercent = snap.totalBytes > 0 ? snap.received * 100.0 / snap.totalBytes : 0;
+                            entry.SpeedKbps = snap.kbps;
+                        });
+                    }
                 }
             }
+            if (totalBytes > 0 && received < totalBytes)
+                throw new IOException(string.Format(Strings.Download_Incomplete, received, totalBytes));
 
-            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
+            File.Move(part, destPath, overwrite: true);
+            await OnUi(() =>
             {
                 entry.BytesReceived    = received;
                 entry.ProgressPercent  = 100;
@@ -323,9 +360,10 @@ public partial class DownloadManagerViewModel : ObservableObject
                 OnPropertyChanged(nameof(ActiveCount));
             });
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (!timedOut)
         {
-            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
+            DeletePart(part);
+            await OnUi(() =>
             {
                 entry.Status = DownloadStatus.Cancelled;
                 OnPropertyChanged(nameof(ActiveCount));
@@ -333,12 +371,21 @@ public partial class DownloadManagerViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(() =>
+            DeletePart(part);
+            var message = timedOut ? string.Format(Strings.Download_TimedOut, IdleTimeout.TotalSeconds) : ex.Message;
+            AppLog.Warn($"[Download] {entry.FileName} failed: {message}");
+            await OnUi(() =>
             {
-                entry.ErrorMessage = ex.Message;
+                entry.ErrorMessage = message;
                 entry.Status       = DownloadStatus.Failed;
                 OnPropertyChanged(nameof(ActiveCount));
             });
         }
+    }
+
+    private static void DeletePart(string part)
+    {
+        try { if (File.Exists(part)) File.Delete(part); }
+        catch (Exception ex) { AppLog.Warn($"[Download] Cannot remove {part}: {ex.Message}"); }
     }
 }

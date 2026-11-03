@@ -14,7 +14,7 @@ public sealed record UnrecognizedFile(string Path, string Reason);
 public sealed class LibraryScanner(AppDbContext db)
 {
     /// <summary>Bump when parser output changes so cached entries get re-parsed.</summary>
-    public const int ScanVersion = 18;
+    public const int ScanVersion = 19;
     private const int SaveBatchSize = 25;
 
     /// <summary>Files from the last <see cref="ScanAsync{T}"/> that matched an extension but produced no roms.</summary>
@@ -24,11 +24,21 @@ public sealed class LibraryScanner(AppDbContext db)
     {
         var files = await db.LibraryFiles.AsNoTracking()
             .Where(f => f.Console == console)
-            .Select(f => f.RomsJson)
+            .Select(f => new { f.Path, f.RomsJson })
             .ToListAsync(ct);
-        var roms = files.SelectMany(RomSnapshot.Deserialize).ToList();
+        var roms = new List<Rom>();
+        // A row that no longer reads is skipped here; the next scan re-parses its file.
+        foreach (var file in files)
+            if (TryRead(file.Path, file.RomsJson, out var read)) roms.AddRange(read);
         await new MetadataOverrideStore(db).ApplyAsync(console, roms, ct);
         return roms;
+    }
+
+    private static bool TryRead(string path, string json, out List<Rom> roms)
+    {
+        if (RomSnapshot.TryDeserialize(json, out roms, out var error)) return true;
+        AppLog.Warn($"[Library] Cached entry for '{path}' could not be read ({error}); the file will be parsed again.");
+        return false;
     }
 
     public Task<List<Rom>> ScanAsync<T>(ConsoleManager<T> manager, string console, string root,
@@ -45,18 +55,28 @@ public sealed class LibraryScanner(AppDbContext db)
         bool fullRescan, IProgress<ScanProgress>? progress, CancellationToken ct, Func<string, ScanOptions> optionsFor)
         where T : GamingConsole
     {
+        // DATs added or changed since the last scan are seen now (the DAT folder is not re-listed per rom).
+        Utils.Dat.DatIndex.Invalidate();
         var extensions = manager.RomParserExecutor.GetSupportedExtensions();
         var fingerprint = manager.TitleInfoProviderManager?.DataFingerprint ?? "";
         var present = roots.Where(Directory.Exists).Select(r => (Root: r, Options: optionsFor(r))).ToList();
         var parallelism = present.Count == 0 ? ScanOptions.DefaultParallelism : present.Min(p => p.Options.MaxParallelism);
-        var files = await Task.Run(() => present
-            .SelectMany(p => FileUtils.GetFilesInDirectoryWithExtensions(p.Root, extensions).Where(f => !p.Options.IsExcluded(p.Root, f)))
-            .Distinct(FileUtils.PathComparer)
+        // The listing's size and date are reused to spot unchanged files (no second stat per file).
+        var infos = await Task.Run(() => present
+            .SelectMany(p => FileUtils.GetFileInfosWithExtensions(p.Root, extensions).Where(f => !p.Options.IsExcluded(p.Root, f.FullName)))
+            .DistinctBy(f => f.FullName, FileUtils.PathComparer)
             .ToList(), ct);
-        // Keyed the way the OS compares paths: on Linux, a.nsp and A.nsp are two files.
+        var files = infos.ConvertAll(f => f.FullName);
+        // Keyed the way the OS compares paths: on Linux, a.nsp and A.nsp are two files. Rows are read untracked
+        // (most are unchanged); the ones that change are attached when they do.
         var cached = new Dictionary<string, LibraryFile>(FileUtils.PathComparer);
-        foreach (var f in await db.LibraryFiles.Where(f => f.Console == console).ToListAsync(ct))
+        // Rows this context already tracks (an earlier scan with the same scanner) are used as they are.
+        var tracked = db.LibraryFiles.Local.Where(e => e.Id != 0).ToDictionary(e => e.Id);
+        foreach (var row in await db.LibraryFiles.AsNoTracking().Where(f => f.Console == console).ToListAsync(ct))
+        {
+            var f = tracked.GetValueOrDefault(row.Id) ?? row;
             if (!cached.TryAdd(f.Path, f)) db.LibraryFiles.Remove(f); // a duplicate row from an older build
+        }
 
 
         // Per-file slots keep results in enumeration order.
@@ -67,9 +87,10 @@ public sealed class LibraryScanner(AppDbContext db)
         for (int i = 0; i < files.Count; i++)
         {
             cached.TryGetValue(files[i], out var entry);
-            if (!fullRescan && entry is not null && IsUnchanged(entry, files[i], fingerprint))
+            if (!fullRescan && entry is not null && IsUnchanged(entry, infos[i], fingerprint)
+                && TryRead(files[i], entry.RomsJson, out var roms))
             {
-                slots[i] = RomSnapshot.Deserialize(entry.RomsJson);
+                slots[i] = roms;
                 errors[i] = entry.Error;
             }
             else
@@ -105,6 +126,8 @@ public sealed class LibraryScanner(AppDbContext db)
                 db.LibraryFiles.Add(entry);
                 cached[path] = entry;
             }
+            else if (db.Entry(entry).State == EntityState.Detached)
+                db.LibraryFiles.Attach(entry);
             entry.Size = info.Length;
             entry.LastWriteUtc = info.LastWriteTimeUtc;
             entry.ScanVersion = ScanVersion;
@@ -127,7 +150,7 @@ public sealed class LibraryScanner(AppDbContext db)
         foreach (var kept in cached.Values.Where(f => !seen.Contains(f.Path) && UnderOffline(f.Path)))
         {
             seen.Add(kept.Path);
-            result.AddRange(RomSnapshot.Deserialize(kept.RomsJson));
+            if (TryRead(kept.Path, kept.RomsJson, out var keptRoms)) result.AddRange(keptRoms);
         }
         Unrecognized = [.. files.Select((f, i) => (f, i)).Where(x => slots[x.i].Count == 0 && seen.Contains(x.f))
             .Select(x => new UnrecognizedFile(x.f, errors[x.i] ?? "No parser recognised the file"))];
@@ -215,7 +238,7 @@ public sealed class LibraryScanner(AppDbContext db)
         {
             foreach (var entry in await db.LibraryFiles.Where(f => f.Path == byFile.Key).ToListAsync(ct))
             {
-                var cachedRoms = RomSnapshot.Deserialize(entry.RomsJson);
+                if (!TryRead(entry.Path, entry.RomsJson, out var cachedRoms)) continue;
                 bool changed = false;
                 foreach (var rom in byFile)
                 {
@@ -232,9 +255,8 @@ public sealed class LibraryScanner(AppDbContext db)
         return updated;
     }
 
-    private static bool IsUnchanged(LibraryFile entry, string path, string fingerprint)
+    private static bool IsUnchanged(LibraryFile entry, FileInfo info, string fingerprint)
     {
-        var info = new FileInfo(path);
         return info.Exists
             && entry.ScanVersion == ScanVersion
             && (entry.DataFingerprint ?? "") == fingerprint

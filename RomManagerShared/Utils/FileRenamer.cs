@@ -108,19 +108,24 @@ public partial class FileRenamer
             .Where(r => !string.IsNullOrEmpty(r.Path))
             .GroupBy(r => r.IsFolderFormat ? RomUtils.GetRomBaseFolder(r) : r.Path!, FileUtils.PathComparer);
 
+        // Names given out by this run: a preview must see that two roms map to the same name, as the real run does
+        // (where the first rename has already created the file).
+        var claimed = new HashSet<string>(FileUtils.PathComparer);
         foreach (var group in romGroups)
         {
             ct.ThrowIfCancellationRequested();
             var result = Directory.Exists(group.Key)
-                ? ProcessFolder(group.Key, group.ToList(), formatString, dryRun, logger)
-                : ProcessGroup(group.ToList(), formatString, dryRun, logger);
+                ? ProcessFolder(group.Key, group.ToList(), formatString, dryRun, logger, claimed)
+                : ProcessGroup(group.ToList(), formatString, dryRun, logger, claimed);
+            if (result.Success && result.Changed) claimed.Add(result.DestinationPath);
             results.Add(result);
         }
 
         return results;
     }
 
-    private static RenameResult ProcessFolder(string folder, IList<Rom> roms, string formatString, bool dryRun, ILogger? logger)
+    private static RenameResult ProcessFolder(string folder, IList<Rom> roms, string formatString, bool dryRun, ILogger? logger,
+        HashSet<string> claimed)
     {
         if (UnknownPlaceholders(roms[0], formatString) is [var unknown, ..])
             return new RenameResult(folder, folder, false, dryRun, $"{UnknownPlaceholderError} {unknown}");
@@ -133,13 +138,28 @@ public partial class FileRenamer
             return new RenameResult(folder, folder, true, dryRun);
 
         var target = Path.Combine(parent, name);
-        for (int i = 1; Directory.Exists(target) || File.Exists(target); i++)
+        // The folder itself is no collision: on Windows and macOS a case-only rename ("zelda" → "Zelda") finds it.
+        for (int i = 1; !string.Equals(target, folder, FileUtils.PathComparison)
+                        && (Directory.Exists(target) || File.Exists(target) || claimed.Contains(target)); i++)
             target = Path.Combine(parent, $"{name} ({i})");
         if (dryRun)
             return new RenameResult(folder, target, true, WasDryRun: true);
         try
         {
-            Directory.Move(folder, target);
+            if (string.Equals(target, folder, FileUtils.PathComparison))
+            {
+                // Case-only change: through a temporary name, which every file system accepts.
+                var temp = Path.Combine(parent, $"{name}.rename-{Guid.NewGuid():N}");
+                Directory.Move(folder, temp);
+                try { Directory.Move(temp, target); }
+                catch
+                {
+                    Directory.Move(temp, folder);
+                    throw;
+                }
+            }
+            else
+                Directory.Move(folder, target);
             foreach (var rom in roms)
                 rom.Path = Path.Combine(target, Path.GetRelativePath(folder, rom.Path!));
             logger?.LogInformation("Renamed folder '{Source}' → '{Dest}'", folder, target);
@@ -156,7 +176,8 @@ public partial class FileRenamer
         IList<Rom> romGroup,
         string formatString,
         bool dryRun,
-        ILogger? logger)
+        ILogger? logger,
+        HashSet<string> claimed)
     {
         // BUG FIX: romGroup.First().Path is already absolute — do NOT combine with directory
         string sourcePath = romGroup.First().Path!;
@@ -173,7 +194,7 @@ public partial class FileRenamer
             return new RenameResult(sourcePath, sourcePath, true, dryRun);
 
         string directory = Path.GetDirectoryName(sourcePath) ?? "";
-        string newFilePath = BuildUniqueDestPath(directory, newFileNameSanitized, sourcePath);
+        string newFilePath = BuildUniqueDestPath(directory, newFileNameSanitized, sourcePath, claimed);
 
         if (dryRun)
             return new RenameResult(sourcePath, newFilePath, true, WasDryRun: true);
@@ -404,7 +425,7 @@ public partial class FileRenamer
 
     // ── Helper: unique destination path ──────────────────────────────────
 
-    private static string BuildUniqueDestPath(string directory, string fileName, string sourcePath)
+    private static string BuildUniqueDestPath(string directory, string fileName, string sourcePath, HashSet<string> claimed)
     {
         string ext = Path.GetExtension(fileName);
         string nameNoExt = Path.GetFileNameWithoutExtension(fileName);
@@ -413,7 +434,7 @@ public partial class FileRenamer
 
         // BUG FIX: was `sourcePath != newFileName` (comparing full path to filename)
         // Correct: skip collision check when candidate == source (nothing to do)
-        while (File.Exists(candidate) &&
+        while ((File.Exists(candidate) || Directory.Exists(candidate) || claimed.Contains(candidate)) &&
                !string.Equals(candidate, sourcePath, FileUtils.PathComparison))
         {
             candidate = Path.Combine(directory, $"{nameNoExt} ({counter}){ext}");

@@ -27,7 +27,9 @@ public static partial class OneGameOneRom
             .Where(g => g.Count() > 1)
             .Select(g =>
             {
-                var ranked = g.OrderBy(r => Score(r, priority)).ThenByDescending(r => VersionKey.Parse(r.Version))
+                var ranked = g.OrderBy(r => Score(r, priority))
+                    .ThenByDescending(r => Revision().Match(Name(r) ?? "") is { Success: true } m ? RevisionKey(m.Groups[1].Value) : default)
+                    .ThenByDescending(r => VersionKey.Parse(r.Version))
                     .ThenBy(r => r.Path, StringComparer.OrdinalIgnoreCase).ToList();
                 return new OneGameOneRomGroup(g.Key, ranked[0], ranked[1..]);
             })
@@ -61,15 +63,14 @@ public static partial class OneGameOneRom
     [GeneratedRegex(@"\(Rev ([0-9A-Z.]+)\)", RegexOptions.IgnoreCase)]
     private static partial Regex Revision();
 
-    // Lower is better: unwanted dumps last, then region priority, then newest revision (the version comes next).
-    private static (int Unwanted, int Region, int Revision) Score(Rom rom, IReadOnlyList<Region> priority)
+    // Lower is better: unwanted dumps last, then region priority (the newest revision and version come next).
+    private static (int Unwanted, int Region) Score(Rom rom, IReadOnlyList<Region> priority)
     {
         var name = Name(rom) ?? "";
         var regions = rom.Regions is { Count: > 0 } r ? r : DatIndex.RegionsFromName(name);
         var regionRank = regions.Select(x => IndexOf(priority, x)).Where(i => i >= 0).DefaultIfEmpty(priority.Count).Min();
         var unwanted = rom.IsDemo || UnwantedTag().IsMatch(name) ? 1 : 0;
-        var rev = Revision().Match(name) is { Success: true } m ? RevisionNumber(m.Groups[1].Value) : 0;
-        return (unwanted, regionRank, -rev);
+        return (unwanted, regionRank);
     }
 
     private static int IndexOf(IReadOnlyList<Region> list, Region region)
@@ -79,6 +80,19 @@ public static partial class OneGameOneRom
         return -1;
     }
 
-    private static int RevisionNumber(string rev) =>
-        int.TryParse(rev.Replace(".", ""), out var n) ? n : rev.Length == 1 && char.IsLetter(rev[0]) ? rev[0] - 'A' + 1 : 0;
+    /// <summary>
+    /// Orders No-Intro revisions: numbers by their parts ("1.1" &lt; "2", "1.10" &gt; "1.9"), letters as A=1, B=2…
+    /// whatever their case ("rev a" = "Rev A").
+    /// </summary>
+    internal static VersionKey RevisionKey(string rev)
+    {
+        if (rev.Any(char.IsAsciiDigit)) return VersionKey.Parse(rev);
+        long value = 0;
+        foreach (var c in rev.ToUpperInvariant())
+        {
+            if (c is < 'A' or > 'Z') continue;
+            value = Math.Min(value * 26 + (c - 'A' + 1), int.MaxValue);
+        }
+        return VersionKey.Parse(value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
 }

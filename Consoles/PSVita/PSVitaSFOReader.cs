@@ -13,10 +13,14 @@ public static class PSVitaSFOReader
     private static Rom? GetData(ParamSfo sfo)
     {
         var category = sfo.Category.ToUpperInvariant();
-        Rom? rom = category.Contains("GD") ? new PSVitaGame()
-            : category.Contains("GC") || category.Contains("AC") ? new PSVitaDLC()
-            : category.Contains("GP") ? new PSVitaUpdate()
-            : null;
+        // gd: application, gc: game card application, gp: patch, ac: additional content.
+        Rom? rom = category switch
+        {
+            "GD" or "GC" => new PSVitaGame(),
+            "GP" => new PSVitaUpdate(),
+            "AC" => new PSVitaDLC(),
+            _ => null,
+        };
         if (rom == null) return null;
         rom.TitleID = sfo.TitleId;
         rom.ProductCode = sfo.ContentId;

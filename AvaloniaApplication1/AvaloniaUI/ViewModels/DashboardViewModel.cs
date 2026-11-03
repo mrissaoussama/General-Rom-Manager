@@ -25,24 +25,23 @@ public sealed partial class DashboardViewModel : ViewModelBase
     private int? _missingUpdates;
     public bool HasMissingUpdates => MissingUpdates is not null;
     private int _missingUpdatesRun;
+    // Missing-update count per console, computed once after each scan of that console (not on every change).
+    private readonly Dictionary<ConsoleViewModelBase, int?> _missingByConsole = new(ReferenceEqualityComparer.Instance);
 
     public bool HasConsoles => Consoles.Count > 0;
 
     // Sidebar entry name for screen readers.
-    public override string ToString() => "Dashboard";
+    public override string ToString() => Strings.Main_Dashboard;
 
     public DashboardViewModel(ObservableCollection<ConsoleViewModelBase> consoles, Action<ConsoleViewModelBase> open)
     {
         Consoles = consoles;
         _open = open;
-        foreach (var c in consoles) c.PropertyChanged += OnConsoleChanged;
-        consoles.CollectionChanged += (_, e) =>
+        _ = new ItemSubscriptions<ConsoleViewModelBase>(consoles, OnConsoleChanged, () =>
         {
-            foreach (ConsoleViewModelBase c in e.NewItems ?? Array.Empty<object>()) c.PropertyChanged += OnConsoleChanged;
-            foreach (ConsoleViewModelBase c in e.OldItems ?? Array.Empty<object>()) c.PropertyChanged -= OnConsoleChanged;
             OnPropertyChanged(nameof(HasConsoles));
             ScheduleRecalculate();
-        };
+        });
         RefreshDats();
         // Consoles that already have roms count from the start, not only after their next change.
         if (consoles.Count > 0) ScheduleRecalculate();
@@ -50,8 +49,11 @@ public sealed partial class DashboardViewModel : ViewModelBase
 
     private void OnConsoleChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(ConsoleViewModelBase.LastScanned) && sender is ConsoleViewModelBase scanned)
+            _missingByConsole.Remove(scanned);
         if (e.PropertyName is nameof(ConsoleViewModelBase.RomCount) or nameof(ConsoleViewModelBase.Roms)
-            or nameof(ConsoleViewModelBase.DuplicateCount) or nameof(ConsoleViewModelBase.Unrecognized))
+            or nameof(ConsoleViewModelBase.DuplicateCount) or nameof(ConsoleViewModelBase.Unrecognized)
+            or nameof(ConsoleViewModelBase.LastScanned))
             ScheduleRecalculate();
     }
 
@@ -71,22 +73,34 @@ public sealed partial class DashboardViewModel : ViewModelBase
         Games = roms.Count(r => r.RomSource is Game);
         Updates = roms.Count(r => r.RomSource is Update);
         Dlcs = roms.Count(r => r.RomSource is DLC);
-        Unidentified = roms.Count(r => r.Title == "Unknown" || string.IsNullOrEmpty(r.TitleID));
+        Unidentified = roms.Count(r => !r.HasTitle || string.IsNullOrEmpty(r.TitleID));
         TotalSize = FileUtils.FormatFileSize(FileUtils.SizeOnDisk(roms.Select(r => r.RomSource)));
         Duplicates = Consoles.Sum(c => c.DuplicateCount);
         NotRecognised = Consoles.Sum(c => c.Unrecognized.Count);
         _ = CountMissingUpdatesAsync();
     }
 
-    // Runs after each recalculation; a newer run discards the result of an older one.
+    // Counts consoles not counted since their last scan; a newer run discards the result of an older one.
     private async Task CountMissingUpdatesAsync()
     {
         var run = ++_missingUpdatesRun;
-        int? total = null;
-        foreach (var console in Consoles.ToList())
-            if (await console.CountMissingUpdatesAsync() is { } n)
+        try
+        {
+            var consoles = Consoles.ToList();
+            foreach (var gone in _missingByConsole.Keys.Where(c => !consoles.Contains(c)).ToList())
+                _missingByConsole.Remove(gone);
+            foreach (var console in consoles.Where(c => !_missingByConsole.ContainsKey(c) && !c.IsLoading))
+            {
+                var n = await console.CountMissingUpdatesAsync();
+                if (run != _missingUpdatesRun) return;
+                _missingByConsole[console] = n;
+            }
+            int? total = null;
+            foreach (var n in _missingByConsole.Values.OfType<int>())
                 total = (total ?? 0) + n;
-        if (run == _missingUpdatesRun) MissingUpdates = total;
+            MissingUpdates = total;
+        }
+        catch (Exception ex) { AppLog.Warn($"[Dashboard] Missing update count failed: {ex.Message}"); }
     }
 
     [RelayCommand]
@@ -109,14 +123,16 @@ public sealed partial class DashboardViewModel : ViewModelBase
                 : 0;
             DatSummary = count == 0
                 ? Strings.Dashboard_NoDATFilesAddNoIntroDATsToNameCartridgeROMsByHas
-                : $"{count} DAT file(s). Added or changed DATs are applied on the next scan.";
+                : string.Format(Strings.Dashboard_DatFilesFound, count);
         }
         catch (Exception ex) { DatSummary = string.Format(Strings.Dashboard_CannotReadDATFolder, ex.Message); }
     }
 
     /// <summary>Per console: how many games of its DAT sets the library has, and the missing ones.</summary>
     [RelayCommand]
-    private async Task ShowDatCoverage()
+    private Task ShowDatCoverage() => GuardAsync(ShowDatCoverageAsync, nameof(ShowDatCoverage));
+
+    private async Task ShowDatCoverageAsync()
     {
         List<string> lines = [];
         int consoles = 0;

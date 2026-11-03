@@ -26,9 +26,14 @@ public sealed class RomOperationService
         _journal = journal;
         _queue.OperationsCleared += ops =>
         {
-            // Clearing the list forgets the undo history too.
+            // Clearing the list forgets the undo history too, except for operations that stopped halfway (failed
+            // or cancelled with files already moved): those stay in the journal and come back after a restart.
             foreach (var op in ops)
-                if (_journalOps.TryRemove(op.Id, out var id)) _journal?.Remove(id);
+            {
+                if (!_journalOps.TryRemove(op.Id, out var id)) continue;
+                if (op.State is OperationState.Failed or OperationState.Cancelled && op.HasUndoableChanges) continue;
+                _journal?.Remove(id);
+            }
         };
     }
 
@@ -87,8 +92,8 @@ public sealed class RomOperationService
     /// </summary>
     public QueuedOperation EnqueueGroupByGame(IReadOnlyList<(Rom Rom, string Destination)> plan, IReadOnlyList<Rom> library)
     {
-        var roms = plan.Select(p => p.Rom).ToList();
-        var affected = library.Where(r => roms.Any(m => string.Equals(m.Path, r.Path, FileUtils.PathComparison))).ToList();
+        var moving = plan.Where(p => p.Rom.Path is not null).Select(p => p.Rom.Path!).ToHashSet(FileUtils.PathComparer);
+        var affected = library.Where(r => r.Path is not null && moving.Contains(r.Path)).ToList();
         return EnqueuePathOperation(affected, $"Group {plan.Count} file(s) by game", "One folder per game", "Move",
             ct => Task.Run(() =>
             {
@@ -117,11 +122,18 @@ public sealed class RomOperationService
             Category = "Import",
             ExecuteAsync = async (ct, progress) =>
             {
-                result = await Task.Run(() => Library.LibraryImport.Execute(plan, mode, progress, ct), ct);
+                // Import catches cancellation itself and returns what it did so far, so that part can be undone.
+                result = await Task.Run(() => Library.LibraryImport.Execute(plan, mode, progress, ct), CancellationToken.None);
+                op!.HasUndoableChanges = result.Undo.Count > 0 || result.Created.Count > 0;
                 if (result.Undo.Count > 0 && _journal is not null)
                 {
                     entry = _journal.Add(name, "Import", [.. result.Undo]);
                     _journalOps[op!.Id] = entry.Id;
+                }
+                if (result.Cancelled)
+                {
+                    AppLog.Info($"[Import] Cancelled after {result.Done} item(s).");
+                    throw new OperationCanceledException(ct);
                 }
                 op!.Warning = Summarise("Import", mode == Library.ImportMode.Copy ? "copied" : "moved", result.Done,
                     [.. result.Failed.Select(f => (f.Path, (string?)f.Error))]);
@@ -173,26 +185,45 @@ public sealed class RomOperationService
                 }
                 finally
                 {
-                    // Also after a partial failure: whatever did move can be put back.
+                    // Also after a partial failure or a cancel: whatever did move can be put back.
                     var plan = BuildRestorePlan(originalPaths);
+                    op!.HasUndoableChanges = plan.Count > 0;
                     if (plan.Count > 0 && _journal is not null)
                     {
                         entry = _journal.Add(name, category, plan);
                         _journalOps[op!.Id] = entry.Id;
                     }
+                    await RekeyOverridesAsync([.. plan.Select(m => new PathMove(m.To, m.From, m.IsDirectory))]);
                     NotifyFilesChanged(category, roms, [.. plan.Select(m => new LibraryFileChange(m.To, m.From))]);
                 }
                 progress.Report(100);
             },
-            UndoAsync = ct => Task.Run(() =>
+            UndoAsync = async ct =>
             {
                 var plan = BuildRestorePlan(originalPaths);
-                RestorePaths(originalPaths, ct);
+                await Task.Run(() => RestorePaths(originalPaths, ct), ct);
                 if (entry is not null) _journal?.Remove(entry.Id);
+                await RekeyOverridesAsync(plan);
                 NotifyFilesChanged(category, roms, [.. plan.Select(m => new LibraryFileChange(m.From, m.To))]);
-            }, ct),
+            },
         };
         return _queue.Enqueue(op);
+    }
+
+    // Metadata overrides of roms without a title ID are keyed by path: they follow the files (best effort).
+    private async Task RekeyOverridesAsync(IReadOnlyList<PathMove> moves)
+    {
+        if (moves.Count == 0) return;
+        try
+        {
+            using var scope = _services.CreateScope();
+            if (scope.ServiceProvider.GetService<AppDbContext>() is not { } db) return;
+            await new Library.MetadataOverrideStore(db).RekeyPathsAsync(moves, CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            AppLog.Warn($"[Overrides] Could not move metadata overrides with their files: {ex.Message}");
+        }
     }
 
     /// <summary>Tells plugins (<see cref="ILibraryHooks.OnFilesChangedAsync"/>) about renamed, moved or deleted files, in the background.</summary>
@@ -222,11 +253,12 @@ public sealed class RomOperationService
                 Description = "From an earlier session",
                 Category = entry.Category,
                 ExecuteAsync = (_, _) => Task.CompletedTask,
-                UndoAsync = ct => Task.Run(() =>
+                UndoAsync = async ct =>
                 {
-                    ApplyRestorePlan(entry.Undo, ct);
+                    await Task.Run(() => ApplyRestorePlan(entry.Undo, ct), ct);
                     _journal.Remove(entry.Id);
-                }, ct),
+                    if (entry.Category is "Rename" or "Move") await RekeyOverridesAsync(entry.Undo);
+                },
             };
             _journalOps[op.Id] = entry.Id;
             _queue.AddCompleted(op, entry.CompletedAt);
@@ -322,6 +354,8 @@ public sealed class RomOperationService
                     {
                         var output = await ToolConverter.ConvertAsync(tool, exePath, input, ct);
                         lock (created) created.Add(output);
+                        // A later failure or cancel still lets Undo delete what was converted so far.
+                        op!.HasUndoableChanges = true;
                         AppLog.Info($"[Convert] {Path.GetFileName(input)} → {Path.GetFileName(output)}");
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
@@ -394,48 +428,6 @@ public sealed class RomOperationService
         }
     }
 
-    // ── Duplicate Detection ───────────────────────────────────────────────
-
-    /// <summary>
-    /// Enqueue a duplicate detection scan. Results are logged and returned
-    /// via the <paramref name="onResults"/> callback.
-    /// </summary>
-    public QueuedOperation EnqueueDuplicateDetection(
-        IReadOnlyList<Rom> roms,
-        Action<IReadOnlyList<DuplicateGroup>>? onResults = null)
-    {
-        return _queue.Enqueue(new QueuedOperation
-        {
-            Name = $"Find Duplicates ({roms.Count} ROM{(roms.Count == 1 ? "" : "s")})",
-            Category = "Organise",
-            ExecuteAsync = async (ct, progress) =>
-            {
-                var detector = new DuplicateDetector(DuplicateStrategy.Default);
-                var groups = detector.FindDuplicates(roms);
-                progress.Report(100);
-
-                if (groups.Count == 0)
-                {
-                    AppLog.Info("[FindDuplicates] No duplicates found.");
-                    onResults?.Invoke(groups);
-                    return;
-                }
-
-                foreach (var g in groups)
-                {
-                    var names = string.Join(", ", g.Roms.Select(r =>
-                        r.Titles?.FirstOrDefault()?.Value ?? r.TitleID ?? "?"));
-                    AppLog.Info($"[FindDuplicates] Group '{g.GroupKey}' ({g.MatchedBy}): {names}");
-                }
-
-                AppLog.Info($"[FindDuplicates] Found {groups.Count} duplicate group(s), " +
-                             $"{groups.Sum(g => g.Redundant.Count)} redundant ROM(s).");
-                onResults?.Invoke(groups);
-                await Task.CompletedTask;
-            },
-        });
-    }
-
     // ── Execute an IConsoleRomAction via the queue ────────────────────────
 
     /// <summary>
@@ -451,15 +443,26 @@ public sealed class RomOperationService
             Category = action.Category,
             ExecuteAsync = async (ct, progress) =>
             {
-                using (var scope = _services.CreateScope())
-                    await action.ExecuteAsync(roms, scope.ServiceProvider, ct, progress);
-                progress.Report(100);
-                if (action is IUndoableRomAction { CanUndo: true } undoable)
-                    op!.UndoAsync = async undoCt =>
+                try
+                {
+                    using (var scope = _services.CreateScope())
+                        await action.ExecuteAsync(roms, scope.ServiceProvider, ct, progress);
+                    progress.Report(100);
+                }
+                finally
+                {
+                    // Taken right after this run, also when it failed or was cancelled part way (what it already
+                    // changed stays undoable); a later run of the same action must not change what this undo restores.
+                    if (action is IUndoableRomAction { CanUndo: true } undoable && undoable.CaptureUndo() is { } undo)
                     {
-                        using var scope = _services.CreateScope();
-                        await undoable.UndoAsync(scope.ServiceProvider, undoCt);
-                    };
+                        op!.UndoAsync = async undoCt =>
+                        {
+                            using var scope = _services.CreateScope();
+                            await undo(scope.ServiceProvider, undoCt);
+                        };
+                        op.HasUndoableChanges = true;
+                    }
+                }
             },
         };
         return _queue.Enqueue(op);

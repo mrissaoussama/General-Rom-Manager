@@ -41,10 +41,29 @@ public sealed class QueuedOperation
     public DateTime? StartedAt { get; internal set; }
     public DateTime? CompletedAt { get; internal set; }
 
+    /// <summary>
+    /// Set by the work when it changed something <see cref="UndoAsync"/> can put back, so a failed or cancelled
+    /// operation stays undoable. Also set when an undo fails, so it can be retried.
+    /// </summary>
+    public bool HasUndoableChanges { get; set; }
+
     internal CancellationTokenSource Cts { get; set; } = new();
 
+    // Guards state changes between the runner, Cancel and Undo.
+    internal object StateLock { get; } = new();
+
+    // An undo is waiting for a slot or running.
+    internal bool UndoQueued { get; set; }
+
     public bool CanCancel => State is OperationState.Pending or OperationState.Running;
-    public bool CanUndo => State == OperationState.Completed && UndoAsync is not null;
+
+    /// <summary>
+    /// A completed operation with an undo, or a failed/cancelled one that changed something before it stopped
+    /// (or whose undo failed and can be tried again).
+    /// </summary>
+    public bool CanUndo => UndoAsync is not null && !UndoQueued
+        && (State == OperationState.Completed
+            || (State is OperationState.Failed or OperationState.Cancelled && HasUndoableChanges));
     public bool IsFinished => State is OperationState.Completed or OperationState.Failed
                                                                  or OperationState.Cancelled
                                                                  or OperationState.Undone;
@@ -112,13 +131,21 @@ public sealed class OperationQueue
     }
 
     /// <summary>Cancel a specific operation.</summary>
+    /// <remarks>
+    /// A pending operation is cancelled at once. A running one is asked to stop; it becomes Cancelled when its work
+    /// does (or Completed/Failed if it finished first), so a finished state is never overwritten.
+    /// </remarks>
     public void Cancel(QueuedOperation op)
     {
-        if (!op.CanCancel) return;
-        try { op.Cts.Cancel(); }
-        catch (ObjectDisposedException) { return; } // finished meanwhile
-        op.State = OperationState.Cancelled;
-        op.CompletedAt = DateTime.Now;
+        lock (op.StateLock)
+        {
+            if (!op.CanCancel || op.UndoQueued) return;
+            try { op.Cts.Cancel(); }
+            catch (ObjectDisposedException) { return; } // finished meanwhile
+            if (op.State != OperationState.Pending) return;
+            op.State = OperationState.Cancelled;
+            op.CompletedAt = DateTime.Now;
+        }
         OperationStateChanged?.Invoke(op);
     }
 
@@ -132,25 +159,44 @@ public sealed class OperationQueue
         }
     }
 
-    /// <summary>Undo a completed operation (if undoable).</summary>
+    /// <summary>
+    /// Undo an operation (if <see cref="QueuedOperation.CanUndo"/>). Runs in a queue slot, so it never overlaps
+    /// other work on the same files. A failed undo leaves the operation Failed and undoable, to try again.
+    /// </summary>
     public async Task UndoAsync(QueuedOperation op)
     {
-        if (!op.CanUndo) return;
+        lock (op.StateLock)
+        {
+            if (!op.CanUndo) return;
+            op.UndoQueued = true;
+        }
+        await _semaphore.WaitAsync();
         try
         {
-            op.State = OperationState.Running;
+            lock (op.StateLock) op.State = OperationState.Running;
             OperationStateChanged?.Invoke(op);
             await op.UndoAsync!(CancellationToken.None);
-            op.State = OperationState.Undone;
+            lock (op.StateLock)
+            {
+                op.State = OperationState.Undone;
+                op.ErrorMessage = null;
+                op.HasUndoableChanges = false;
+            }
         }
         catch (Exception ex)
         {
-            op.ErrorMessage = $"Undo failed: {ex.Message}";
-            op.State = OperationState.Failed;
+            lock (op.StateLock)
+            {
+                op.ErrorMessage = $"Undo failed: {ex.Message}";
+                op.State = OperationState.Failed;
+                op.HasUndoableChanges = true;
+            }
             AppLog.Warn($"[OperationQueue] Undo failed for '{op.Name}': {ex.Message}");
         }
         finally
         {
+            op.UndoQueued = false;
+            _semaphore.Release();
             OperationStateChanged?.Invoke(op);
         }
     }
@@ -167,23 +213,6 @@ public sealed class OperationQueue
         if (removed.Count > 0) OperationsCleared?.Invoke(removed);
     }
 
-    /// <summary>Serialisable snapshot of current queue state.</summary>
-    public IReadOnlyList<OperationSnapshot> GetSnapshot()
-    {
-        lock (_lock)
-            return _operations.Select(o => new OperationSnapshot
-            {
-                Id = o.Id,
-                Name = o.Name,
-                Category = o.Category,
-                State = o.State,
-                Progress = o.ProgressPercent,
-                Error = o.ErrorMessage,
-                StartedAt = o.StartedAt,
-                CompletedAt = o.CompletedAt,
-            }).ToList();
-    }
-
     // ── Internal ──────────────────────────────────────────────────────────
 
     private async Task RunAsync(QueuedOperation op)
@@ -194,16 +223,33 @@ public sealed class OperationQueue
         }
         catch (OperationCanceledException)
         {
-            op.State = OperationState.Cancelled;
-            op.CompletedAt = DateTime.Now;
+            lock (op.StateLock)
+            {
+                op.State = OperationState.Cancelled;
+                op.CompletedAt ??= DateTime.Now;
+                op.Cts.Dispose();
+            }
             OperationStateChanged?.Invoke(op);
             return;
         }
 
-        try
+        lock (op.StateLock)
         {
+            // Cancelled between getting the slot and starting.
+            if (op.State != OperationState.Pending)
+            {
+                op.Cts.Dispose();
+                _semaphore.Release();
+                return;
+            }
             op.State = OperationState.Running;
             op.StartedAt = DateTime.Now;
+        }
+
+        OperationState final;
+        string? error = null;
+        try
+        {
             OperationStateChanged?.Invoke(op);
 
             var progress = new Progress<double>(pct =>
@@ -213,39 +259,28 @@ public sealed class OperationQueue
             });
 
             await op.ExecuteAsync(op.Cts.Token, progress);
-
-            op.State = OperationState.Completed;
-            op.ProgressPercent = 100;
+            final = OperationState.Completed;
         }
         catch (OperationCanceledException)
         {
-            op.State = OperationState.Cancelled;
+            final = OperationState.Cancelled;
         }
         catch (Exception ex)
         {
-            op.State = OperationState.Failed;
-            op.ErrorMessage = ex.Message;
+            final = OperationState.Failed;
+            error = ex.Message;
             AppLog.Warn($"[OperationQueue] '{op.Name}' failed: {ex.Message}");
         }
-        finally
-        {
-            op.CompletedAt = DateTime.Now;
-            _semaphore.Release();
-            op.Cts.Dispose();
-            OperationStateChanged?.Invoke(op);
-        }
-    }
-}
 
-/// <summary>Snapshot of a single operation for serialisation / display.</summary>
-public sealed class OperationSnapshot
-{
-    public int Id { get; init; }
-    public string Name { get; init; } = "";
-    public string Category { get; init; } = "";
-    public OperationState State { get; init; }
-    public double Progress { get; init; }
-    public string? Error { get; init; }
-    public DateTime? StartedAt { get; init; }
-    public DateTime? CompletedAt { get; init; }
+        lock (op.StateLock)
+        {
+            op.State = final;
+            if (final == OperationState.Completed) op.ProgressPercent = 100;
+            if (error is not null) op.ErrorMessage = error;
+            op.CompletedAt = DateTime.Now;
+            op.Cts.Dispose();
+        }
+        _semaphore.Release();
+        OperationStateChanged?.Invoke(op);
+    }
 }

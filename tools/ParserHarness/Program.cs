@@ -44,7 +44,9 @@ var provider = services.BuildServiceProvider();
 var paths = args[0] == "all"
     ? JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(args[1]))!
     : new Dictionary<string, string> { [args[0]] = args[1] };
-var max = args.Length > 2 ? int.Parse(args[2]) : 5;
+// The count is optional: "--json" (or another option) in its place keeps the default.
+var max = args.Length > 2 && int.TryParse(args[2], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var count)
+    ? count : 5;
 
 var consoleTypes = ConsoleModules.ConsoleTypes;
 
@@ -52,21 +54,34 @@ var consoleTypes = ConsoleModules.ConsoleTypes;
 if (args.Contains("--library"))
 {
     var dbPath = Path.Combine(Path.GetTempPath(), $"harness-{Guid.NewGuid():N}.db");
-    using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite($"Data Source={dbPath}").Options);
-    db.Database.Migrate();
-    var scanner = new LibraryScanner(db);
-    var scan = typeof(LibraryScanner).GetMethod(nameof(LibraryScanner.ScanAsync))!;
-    foreach (var ct in consoleTypes.Where(t => paths.ContainsKey(t.Name)))
+    try
     {
-        using var scope = provider.CreateScope();
-        var mgr = scope.ServiceProvider.GetRequiredService(typeof(ConsoleManager<>).MakeGenericType(ct));
-        foreach (var pass in new[] { "first", "second" })
+        using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>().UseSqlite($"Data Source={dbPath}").Options);
+        db.Database.Migrate();
+        var scanner = new LibraryScanner(db);
+        var scan = typeof(LibraryScanner).GetMethod(nameof(LibraryScanner.ScanAsync))!;
+        foreach (var ct in consoleTypes.Where(t => paths.ContainsKey(t.Name)))
         {
-            var sw = Stopwatch.StartNew();
-            var task = (Task<List<Rom>>)scan.MakeGenericMethod(ct)
-                .Invoke(scanner, [mgr, ct.Name, paths[ct.Name], false, null, CancellationToken.None, null])!;
-            var roms = await task;
-            Console.WriteLine($"## {ct.Name} {pass} scan: {roms.Count} rom(s) in {sw.ElapsedMilliseconds}ms");
+            using var scope = provider.CreateScope();
+            var mgr = scope.ServiceProvider.GetRequiredService(typeof(ConsoleManager<>).MakeGenericType(ct));
+            foreach (var pass in new[] { "first", "second" })
+            {
+                var sw = Stopwatch.StartNew();
+                var task = (Task<List<Rom>>)scan.MakeGenericMethod(ct)
+                    .Invoke(scanner, [mgr, ct.Name, paths[ct.Name], false, null, CancellationToken.None, null])!;
+                var roms = await task;
+                Console.WriteLine($"## {ct.Name} {pass} scan: {roms.Count} rom(s) in {sw.ElapsedMilliseconds}ms");
+            }
+        }
+    }
+    finally
+    {
+        // The throwaway database goes with the run (SQLite keeps pooled connections open until cleared).
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        foreach (var file in new[] { dbPath, dbPath + "-wal", dbPath + "-shm" })
+        {
+            try { File.Delete(file); }
+            catch (IOException ex) { Console.WriteLine($"Cannot delete {file}: {ex.Message}"); }
         }
     }
     return 0;
@@ -85,10 +100,11 @@ var report = new List<object>();
 foreach (var ct in consoleTypes)
 {
     if (!paths.TryGetValue(ct.Name, out var dir)) continue;
-    using var scope = provider.CreateScope();
+    var managerType = typeof(ConsoleManager<>).MakeGenericType(ct);
+    var scope = provider.CreateScope();
     object mgr;
-    try { mgr = scope.ServiceProvider.GetRequiredService(typeof(ConsoleManager<>).MakeGenericType(ct)); }
-    catch (Exception ex) { Console.WriteLine($"## {ct.Name}: DI FAIL {ex.GetBaseException().Message}"); continue; }
+    try { mgr = scope.ServiceProvider.GetRequiredService(managerType); }
+    catch (Exception ex) { Console.WriteLine($"## {ct.Name}: DI FAIL {ex.GetBaseException().Message}"); scope.Dispose(); continue; }
 
     var exec = mgr.GetType().GetProperty("RomParserExecutor")!.GetValue(mgr)!;
     var parsers = (System.Collections.IEnumerable)exec.GetType().GetField("Parsers")!.GetValue(exec)!;
@@ -97,19 +113,20 @@ foreach (var ct in consoleTypes)
 
     var sw = Stopwatch.StartNew();
     List<string> files;
-    try { files = FileUtils.GetFilesInDirectoryWithExtensions(dir, exts).Where(f => !f.Contains("$RECYCLE")).Take(max).ToList(); }
-    catch (Exception ex) { Console.WriteLine($"   enumerate FAIL {ex.Message}"); continue; }
+    // Sorted, so the same files are picked on every run and snapshots compare like with like.
+    try { files = FileUtils.GetFilesInDirectoryWithExtensions(dir, exts).Where(f => !f.Contains("$RECYCLE")).Order(StringComparer.Ordinal).Take(max).ToList(); }
+    catch (Exception ex) { Console.WriteLine($"   enumerate FAIL {ex.Message}"); scope.Dispose(); continue; }
     Console.WriteLine($"   enumerate {sw.ElapsedMilliseconds}ms, testing {files.Count}");
 
-    var romList = (List<Rom>)mgr.GetType().GetProperty("RomList")!.GetValue(mgr)!;
-    var processFile = mgr.GetType().GetMethod("ProcessFile")!;
     foreach (var f in files)
     {
-        int before = romList.Count;
         sw.Restart();
+        // Each file's roms come from its own task's result, never from a list shared with other files: a parse that
+        // timed out may still finish later and must not be credited to the next file.
+        var parseFile = mgr.GetType().GetMethod("ParseFile")!;
         var (task, messages) = await ParseDiagnostics.CaptureAsync(async () =>
         {
-            var t = (Task)processFile.Invoke(mgr, [f])!;
+            var t = (Task<List<Rom>>)parseFile.Invoke(mgr, [f])!;
             await Task.WhenAny(t, Task.Delay(TimeSpan.FromSeconds(90)));
             return t;
         });
@@ -117,6 +134,10 @@ foreach (var ct in consoleTypes)
         {
             Console.WriteLine($"   TIMEOUT {Path.GetFileName(f)}");
             report.Add(new { console = ct.Name, file = f, ms = sw.ElapsedMilliseconds, error = "timeout" });
+            // The manager is still busy with that file (enrichment is not thread-safe): use a fresh one for the rest.
+            // The old scope is left to the abandoned task.
+            scope = provider.CreateScope();
+            mgr = scope.ServiceProvider.GetRequiredService(managerType);
             continue;
         }
         if (task.IsFaulted)
@@ -125,7 +146,7 @@ foreach (var ct in consoleTypes)
             report.Add(new { console = ct.Name, file = f, ms = sw.ElapsedMilliseconds, error = task.Exception!.GetBaseException().Message });
             continue;
         }
-        var added = romList.Skip(before).ToList();
+        var added = task.Result;
         results[f] = RomSnapshot.Serialize(added);
         report.Add(new
         {
@@ -139,6 +160,7 @@ foreach (var ct in consoleTypes)
         foreach (var r in added.Take(3))
             Console.WriteLine($"          {r.GetType().Name}: {r}");
     }
+    scope.Dispose();
 }
 Console.WriteLine($"Parser errors are logged to {RomManagerConfiguration.GetErrorLogPath()}");
 if (jsonOutput)

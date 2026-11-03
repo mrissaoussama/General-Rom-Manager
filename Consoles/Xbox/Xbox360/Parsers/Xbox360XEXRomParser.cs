@@ -27,11 +27,15 @@ public class Xbox360XEXRomParser : IRomParser<Xbox360Console>, IHasRequirements
     public Task<List<Rom>> ProcessFile(string path)
     {
         List<Rom> list = [];
+        // Only <game>/default.xex is a game; other executables (DLC launchers, tools) are not.
+        if (!Path.GetFileName(path).Equals("default.xex", StringComparison.OrdinalIgnoreCase))
+        {
+            AppLog.Info($"{Path.GetFileName(path)}: only default.xex is a game");
+            return Task.FromResult(list);
+        }
         IsoDetailsResults? results = null;
         try
         {
-
-            IsoDetails isoDetails = new();
             results = IsoDetails.readXexFromFile(path);
             if (results is null)
                 return Task.FromResult(list);

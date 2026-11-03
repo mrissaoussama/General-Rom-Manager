@@ -86,6 +86,7 @@ public class ConsoleViewModelFilterTests
         vm.DuplicatesOnly = false;
 
         vm.SearchText = "bet";
+        vm.ApplySearch(); // the box is debounced
         Shown(vm).Should().Equal("Beta");
     }
 

@@ -34,7 +34,10 @@ public sealed class CsoStream : Stream
         _cache = new byte[blockSize];
     }
 
-    /// <summary>Opens a CSO v1 or ZSO, or returns null when the stream isn't one (e.g. GameCube CISO).</summary>
+    /// <summary>
+    /// Opens a CSO v1 or ZSO, or returns null when the stream isn't one (e.g. GameCube CISO). Throws
+    /// <see cref="InvalidDataException"/> when its index does not fit the file (truncated or damaged).
+    /// </summary>
     public static CsoStream? TryOpen(Stream inner)
     {
         Span<byte> header = stackalloc byte[0x18];
@@ -47,15 +50,28 @@ public sealed class CsoStream : Stream
         var blockSize = (int)BinaryPrimitives.ReadUInt32LittleEndian(header[0x10..]);
         var version = header[0x14];
         var shift = header[0x15];
-        if (headerSize is not (0 or 0x18) || version > 1 || blockSize is < 0x800 or > 0x100000 || totalSize <= 0)
+        if (headerSize is not (0 or 0x18) || version > 1 || blockSize is < 0x800 or > 0x100000 || totalSize <= 0 || shift > 16)
             return null;
 
-        var blocks = (int)((totalSize + blockSize - 1) / blockSize);
+        // The index (one u32 per block + 1) must fit in the file, and every block must lie inside it.
+        var fileLength = inner.Length;
+        var blocks = (totalSize + blockSize - 1) / blockSize;
+        if (blocks > (fileLength - 0x18) / 4 - 1)
+            throw new InvalidDataException("CSO/ZSO index is larger than the file");
         var raw = new byte[(blocks + 1) * 4];
         inner.ReadExactly(raw);
         var index = new uint[blocks + 1];
+        long previous = 0;
         for (int i = 0; i < index.Length; i++)
+        {
             index[i] = BinaryPrimitives.ReadUInt32LittleEndian(raw.AsSpan(i * 4));
+            var offset = (long)(index[i] & ~UncompressedFlag) << shift;
+            if (offset < previous || offset > fileLength)
+                throw new InvalidDataException("CSO/ZSO index points outside the file");
+            if (i > 0 && offset - previous > 2L * blockSize + (1L << shift) + 64)
+                throw new InvalidDataException("CSO/ZSO block is larger than its block size");
+            previous = offset;
+        }
         return new CsoStream(inner, index, blockSize, shift, totalSize, magic == ZisoMagic);
     }
 

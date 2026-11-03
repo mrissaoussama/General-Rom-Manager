@@ -109,26 +109,28 @@
                         <Panel>
                             <TextBlock Text="{x:Static res:Strings.Main_NoOperationsQueued}" Opacity="0.5" Margin="8"
                                        IsVisible="{Binding OperationsPanel.IsEmpty}" />
-                            <ItemsControl ItemsSource="{Binding OperationsPanel.Items}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="vm:OperationItemViewModel">
-                                        <DockPanel Margin="6,2">
-                                            <TextBlock DockPanel.Dock="Left" Text="{Binding State}" Width="80" Opacity="0.7" />
-                                            <Button DockPanel.Dock="Right" Content="{x:Static res:Strings.Common_Cancel}" Classes="small"
-                                                    IsVisible="{Binding CanCancel}"
-                                                    Command="{Binding $parent[ItemsControl].((vm:OperationsViewModel)DataContext).CancelCommand}"
-                                                    CommandParameter="{Binding}" />
-                                            <Button DockPanel.Dock="Right" Content="{x:Static res:Strings.Main_Undo}" Classes="small"
-                                                    IsVisible="{Binding CanUndo}"
-                                                    Command="{Binding $parent[ItemsControl].((vm:OperationsViewModel)DataContext).UndoCommand}"
-                                                    CommandParameter="{Binding}" />
-                                            <ProgressBar DockPanel.Dock="Right" Width="80" MinWidth="80" Margin="4,0"
-                                                         Value="{Binding Progress}" IsVisible="{Binding IsRunning}" />
-                                            <TextBlock Text="{Binding Text}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Text}" />
-                                        </DockPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
+                            <ScrollViewer x:Name="OperationsScroll" HorizontalScrollBarVisibility="Disabled">
+                                <ItemsControl x:Name="OperationsList" ItemsSource="{Binding OperationsPanel.Items}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:OperationItemViewModel">
+                                            <DockPanel Margin="6,2">
+                                                <TextBlock DockPanel.Dock="Left" Text="{Binding State}" Width="90" Opacity="0.7" />
+                                                <Button DockPanel.Dock="Right" Content="{x:Static res:Strings.Common_Cancel}" Classes="small"
+                                                        IsVisible="{Binding CanCancel}"
+                                                        Command="{Binding $parent[ItemsControl].((vm:OperationsViewModel)DataContext).CancelCommand}"
+                                                        CommandParameter="{Binding}" />
+                                                <Button DockPanel.Dock="Right" Content="{x:Static res:Strings.Main_Undo}" Classes="small"
+                                                        IsVisible="{Binding CanUndo}"
+                                                        Command="{Binding $parent[ItemsControl].((vm:OperationsViewModel)DataContext).UndoCommand}"
+                                                        CommandParameter="{Binding}" />
+                                                <ProgressBar DockPanel.Dock="Right" Width="80" MinWidth="80" Margin="4,0"
+                                                             Value="{Binding Progress}" IsVisible="{Binding IsRunning}" />
+                                                <TextBlock Text="{Binding Text}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Text}" />
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
                         </Panel>
                     </DockPanel>
                 </TabItem>
@@ -140,20 +142,28 @@
                             <Button Content="{x:Static res:Strings.Main_ResumeAll}" Command="{Binding DownloadManager.ResumeAllCommand}" />
                             <Button Content="{x:Static res:Strings.Main_ClearCompleted}" Command="{Binding DownloadManager.ClearCompletedCommand}" />
                         </StackPanel>
-                        <ItemsControl ItemsSource="{Binding DownloadManager.Downloads}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate x:DataType="vm:DownloadEntryViewModel">
-                                    <Grid Margin="6,2" ColumnDefinitions="*,90,140,80,Auto">
-                                        <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Grid.Column="1" Text="{Binding Status}" />
-                                        <TextBlock Grid.Column="2" Text="{Binding ProgressText}" />
-                                        <TextBlock Grid.Column="3" Text="{Binding SpeedText}" />
-                                        <Button Grid.Column="4" Content="{x:Static res:Strings.Common_Cancel}" Classes="small"
-                                                Command="{Binding CancelCommand}" IsVisible="{Binding CanPause}" />
-                                    </Grid>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                        <ScrollViewer x:Name="DownloadsScroll" HorizontalScrollBarVisibility="Disabled">
+                            <ItemsControl ItemsSource="{Binding DownloadManager.Downloads}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:DownloadEntryViewModel">
+                                        <Grid Margin="6,2" ColumnDefinitions="*,100,140,80,Auto" RowDefinitions="Auto,Auto">
+                                            <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding FileName}" />
+                                            <TextBlock Grid.Column="1" Text="{Binding StatusText}" />
+                                            <TextBlock Grid.Column="2" Text="{Binding ProgressText}" />
+                                            <TextBlock Grid.Column="3" Text="{Binding SpeedText}" IsVisible="{Binding IsActive}" />
+                                            <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="4">
+                                                <Button Content="{x:Static res:Strings.Download_Retry}" Classes="small"
+                                                        Command="{Binding RetryCommand}" IsVisible="{Binding CanRetry}" />
+                                                <Button Content="{x:Static res:Strings.Common_Cancel}" Classes="small"
+                                                        Command="{Binding CancelCommand}" IsVisible="{Binding CanCancel}" />
+                                            </StackPanel>
+                                            <SelectableTextBlock Grid.Row="1" Grid.ColumnSpan="5" Classes="warning" TextWrapping="Wrap"
+                                                                 Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
                     </DockPanel>
                 </TabItem>
             </TabControl>

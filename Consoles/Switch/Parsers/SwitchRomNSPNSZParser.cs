@@ -46,7 +46,7 @@ public class SwitchRomNSPNSZParser : IRomParser<SwitchConsole>
                     var xmlDoc = new XmlDocument();
                     xmlDoc.LoadXml(contentMetaString);
                     string? type = xmlDoc.SelectSingleNode("//Type")?.InnerText;
-                    string? id = xmlDoc.SelectSingleNode("//Id")?.InnerText.Replace("0x", string.Empty).ToUpper(System.Globalization.CultureInfo.CurrentCulture);
+                    string? id = xmlDoc.SelectSingleNode("//Id")?.InnerText.Replace("0x", string.Empty).ToUpperInvariant();
                     string? version = xmlDoc.SelectSingleNode("//Version")?.InnerText;
                     string? requiredDownloadSystemVersion = xmlDoc.SelectSingleNode("//RequiredDownloadSystemVersion")?.InnerText;
                     string? requiredSystemVersion = xmlDoc.SelectSingleNode("//RequiredSystemVersion")?.InnerText;

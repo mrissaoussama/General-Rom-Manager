@@ -1,44 +1,29 @@
-﻿using RomManagerShared.Base;
+﻿using System.Globalization;
+using RomManagerShared.Base;
 using RomManagerShared.Interfaces;
 using RomManagerShared.Utils;
 namespace RomManagerShared.SNES.Parsers;
 
 public class SNESRomParser : IRomParser<SNESConsole>
 {
-    public SNESRomParser()
-    {
-        Extensions = ["sfc"];
-    }
-    public List<string> Extensions { get; set; }
-    public static IEnumerable<string> GetRegionAndLanguage(Rom DSrom)
-    {
-        if (DSrom.TitleID is not { Length: >= 3 }) yield break;
-        char lastCharacter = DSrom.TitleID[2];
-        switch (lastCharacter)
-        {
-            case 'U':
-                yield return "U";
-                yield return "English";
-                break;
-        }
-    }
+    public List<string> Extensions { get; set; } = ["sfc", "smc"];
+
     public Task<List<Rom>> ProcessFile(string path)
     {
-        SNESGame SNESrom = new();
-        var metadatareader = new SNESMetadataReader();
-        var metadata = metadatareader.GetMetadata(path);
-        SNESrom.AddTitleName(metadata.Name.Trim());
-        SNESrom.Version = metadata.VersionNumber.ToString();
-        if (metadata.CountryCode == 0x1)
+        var metadata = SNESMetadataReader.GetMetadata(path);
+        if (metadata is null)
         {
-            SNESrom.AddRegion(Region.USA);
+            AppLog.Warn($"{Path.GetFileName(path)}: no SNES header found");
+            return Task.FromResult(new List<Rom>());
         }
-        else
+        SNESGame rom = new()
         {
-            SNESrom.AddRegion(Region.Europe);
-        }
-        SNESrom.Size = FileUtils.GetFileSize(path);
-        List<Rom> list = [SNESrom];
-        return Task.FromResult(list);
+            Path = path,
+            Version = metadata.VersionNumber.ToString(CultureInfo.InvariantCulture),
+            Size = FileUtils.GetFileSize(path),
+        };
+        rom.AddTitleName(metadata.Name.Length > 0 ? metadata.Name : Path.GetFileNameWithoutExtension(path));
+        rom.AddRegion(SNESMetadataReader.RegionOf(metadata.CountryCode));
+        return Task.FromResult(new List<Rom> { rom });
     }
 }

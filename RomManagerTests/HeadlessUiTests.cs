@@ -1,4 +1,4 @@
-﻿using RomManagerShared.GameBoy;
+using RomManagerShared.GameBoy;
 using RomManagerShared.NES;
 using Avalonia;
 using Avalonia.Controls;
@@ -239,6 +239,7 @@ public sealed class HeadlessUiTests
 
         sw.Restart();
         vm.SearchText = "Game 049";
+        vm.ApplySearch(); // skip the typing debounce
         Dispatcher.UIThread.RunJobs();
         window.UpdateLayout();
         var filter = sw.ElapsedMilliseconds;

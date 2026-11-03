@@ -1,0 +1,16 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:res="using:AvaloniaUI.Resources"
+             xmlns:vm="using:AvaloniaUI.ViewModels"
+             x:Class="AvaloniaUI.Views.DialogViews.CloseWhileBusyDialogView"
+             x:DataType="vm:CloseWhileBusyDialogViewModel">
+    <StackPanel Spacing="12">
+        <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+        <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Button Content="{x:Static res:Strings.Close_QuitAnyway}" Command="{Binding QuitAnywayCommand}"
+                    ToolTip.Tip="{x:Static res:Strings.Close_QuitAnywayTip}" />
+            <Button Content="{x:Static res:Strings.Close_CancelAndQuit}" Command="{Binding CancelAndQuitCommand}" />
+            <Button Content="{x:Static res:Strings.Close_Wait}" IsDefault="True" IsCancel="True" Command="{Binding CancelCommand}" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>
