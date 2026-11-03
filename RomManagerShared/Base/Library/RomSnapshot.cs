@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -42,7 +43,29 @@ public static class RomSnapshot
         return roms;
     }
 
-    // Several rom properties use internal/private setters.
+    /// <summary>
+    /// Like <see cref="Deserialize"/>, but a row that no longer reads (corrupt, or written by a build whose types
+    /// changed incompatibly) returns false with the reason instead of throwing.
+    /// </summary>
+    public static bool TryDeserialize(string json, out List<Rom> roms, out string? error)
+    {
+        try
+        {
+            roms = Deserialize(json);
+            error = null;
+            return true;
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException
+                                       or ArgumentException or InvalidCastException or TargetInvocationException)
+        {
+            roms = [];
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    // Several rom properties use internal/private setters. Compiled once per property (the options cache the type
+    // info), instead of a reflection call per row.
     private static void IncludeNonPublicSetters(JsonTypeInfo typeInfo)
     {
         if (typeInfo.Kind != JsonTypeInfoKind.Object) return;
@@ -50,8 +73,16 @@ public static class RomSnapshot
         {
             if (property.Set is not null || property.AttributeProvider is not PropertyInfo info) continue;
             var setter = info.GetSetMethod(nonPublic: true);
-            if (setter is not null)
-                property.Set = (obj, value) => setter.Invoke(obj, [value]);
+            if (setter is not null && !setter.IsStatic)
+                property.Set = CompileSetter(setter, info.PropertyType);
         }
+    }
+
+    private static Action<object, object?> CompileSetter(MethodInfo setter, Type valueType)
+    {
+        var target = Expression.Parameter(typeof(object), "target");
+        var value = Expression.Parameter(typeof(object), "value");
+        var call = Expression.Call(Expression.Convert(target, setter.DeclaringType!), setter, Expression.Convert(value, valueType));
+        return Expression.Lambda<Action<object, object?>>(call, target, value).Compile();
     }
 }

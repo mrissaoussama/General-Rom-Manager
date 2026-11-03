@@ -20,7 +20,8 @@ public sealed class PluginHost(Func<IDialogService> dialogs) : IPluginHost
     public void OpenInBrowser(Uri url)
     {
         try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url.AbsoluteUri) { UseShellExecute = true }); }
-        catch (Exception ex) { AppLog.Warn($"[Plugins] cannot open {url}: {ex.Message}"); }
+        // Only scheme and host: the path or query can carry tokens.
+        catch (Exception ex) { AppLog.Warn($"[Plugins] cannot open a {url.Scheme}://{url.Host} link: {ex.Message}"); }
     }
 
     private static Task<T> OnUi<T>(Func<Task<T>> show) =>

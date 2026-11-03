@@ -24,7 +24,7 @@ public class DSMetadataReader
     {
         byte[] ndsHeader;
         DSMetadata metadata = new();
-        using (FileStream fileStream = new(path, FileMode.Open, FileAccess.Read))
+        using (FileStream fileStream = RomManagerShared.Utils.FileUtils.OpenRead(path))
         {
             ndsHeader = new byte[HEADER_LENGTH];
             fileStream.ReadExactly(ndsHeader, 0, HEADER_LENGTH);

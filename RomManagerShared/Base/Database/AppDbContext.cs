@@ -73,6 +73,9 @@ public class AppDbContext : DbContext, IUnitOfWork
         modelBuilder.Entity<RomMetadataOverride>()
             .HasIndex(o => new { o.Console, o.RomKey, o.RomType })
             .IsUnique();
+        // Hash look-ups (and the "already stored?" check of every hash run) go by value.
+        modelBuilder.Entity<RomHash>()
+            .HasIndex(h => h.Value);
 
         base.OnModelCreating(modelBuilder);
     }

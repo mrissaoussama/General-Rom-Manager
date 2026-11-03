@@ -78,7 +78,8 @@ public static class Trash
     // ── Windows: SHFileOperation with FOF_ALLOWUNDO sends to the Recycle Bin ──
 
     private const uint FO_DELETE = 0x0003;
-    private const ushort FOF_SILENT = 0x0004, FOF_NOCONFIRMATION = 0x0010, FOF_ALLOWUNDO = 0x0040, FOF_NOERRORUI = 0x0400;
+    private const ushort FOF_SILENT = 0x0004, FOF_NOCONFIRMATION = 0x0010, FOF_ALLOWUNDO = 0x0040, FOF_NOERRORUI = 0x0400,
+        FOF_WANTNUKEWARNING = 0x4000;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct ShFileOpStruct
@@ -96,6 +97,11 @@ public static class Trash
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern int SHFileOperation(ref ShFileOpStruct op);
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetVolumeNameForVolumeMountPoint(string mountPoint, System.Text.StringBuilder volumeName, int length);
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static void RecycleWindows(string path)
     {
         // Network and most removable drives have no Recycle Bin: SHFileOperation would delete permanently.
@@ -105,16 +111,54 @@ public static class Trash
             || new DriveInfo(root).DriveType != DriveType.Fixed)
             throw new IOException($"'{path}' is not on a local fixed drive, so it has no Recycle Bin.");
 
+        // Windows deletes permanently what the Recycle Bin cannot hold (bigger than its size, or recycling turned off
+        // for the drive). Refuse those instead.
+        if (WhyNotRecyclable(full, root) is { } reason)
+            throw new IOException($"'{path}' cannot go to the Recycle Bin ({reason}); nothing was deleted.");
+
         var op = new ShFileOpStruct
         {
             wFunc = FO_DELETE,
-            pFrom = Path.GetFullPath(path) + "\0\0", // double-null-terminated list
-            fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI,
+            pFrom = full + "\0\0", // double-null-terminated list
+            // FOF_WANTNUKEWARNING overrides FOF_NOCONFIRMATION for an item that would be deleted permanently: Windows
+            // asks instead of silently destroying it (answering "No" aborts, which fails below).
+            fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING | FOF_SILENT | FOF_NOERRORUI,
         };
         var result = SHFileOperation(ref op);
         if (result != 0 || op.fAnyOperationsAborted)
             throw new IOException($"Could not move '{path}' to the Recycle Bin (error 0x{result:X}).");
         if (File.Exists(path) || Directory.Exists(path))
             throw new IOException($"'{path}' is still there; the Recycle Bin may be disabled for this drive.");
+    }
+
+    // The drive's Recycle Bin settings (HKCU\…\Explorer\BitBucket\Volume\{GUID}): NukeOnDelete, and MaxCapacity in MB.
+    // Without stored settings Windows uses about 5% of the drive.
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static string? WhyNotRecyclable(string fullPath, string root)
+    {
+        long size;
+        try { size = Directory.Exists(fullPath) ? FileUtils.GetDirectorySize(fullPath) : new FileInfo(fullPath).Length; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { size = 0; }
+
+        int? nuke = null, maxMb = null;
+        var volume = new System.Text.StringBuilder(64);
+        if (GetVolumeNameForVolumeMountPoint(root.EndsWith('\\') ? root : root + "\\", volume, volume.Capacity)
+            && System.Text.RegularExpressions.Regex.Match(volume.ToString(), @"\{[0-9A-Fa-f-]+\}") is { Success: true } guid)
+        {
+            try
+            {
+                using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                    $@"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\{guid.Value}");
+                nuke = key?.GetValue("NukeOnDelete") as int?;
+                maxMb = key?.GetValue("MaxCapacity") as int?;
+            }
+            catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException) { }
+        }
+
+        if (nuke == 1) return "the Recycle Bin is turned off for this drive";
+        long capacity = maxMb is > 0 ? maxMb.Value * 1024L * 1024L : new DriveInfo(root).TotalSize / 20;
+        if (size > capacity)
+            return $"{FileUtils.FormatFileSize(size)} is more than the Recycle Bin holds ({FileUtils.FormatFileSize(capacity)})";
+        return null;
     }
 }

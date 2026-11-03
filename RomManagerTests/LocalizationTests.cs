@@ -29,6 +29,33 @@ public class LocalizationTests
         }
     }
 
+    // Values pasted from C# interpolated strings ("{1}others.Count", ", $Europe") show code to the user.
+    [Fact]
+    public void NoValueContainsCode()
+    {
+        var code = new Regex(@"\$[A-Za-z{]|\.(Count|Length|Name|Value)\b|\}[A-Za-z]+\.[A-Za-z]|\{[A-Za-z_][A-Za-z0-9_.]*\.[A-Za-z]");
+        AllStrings().Where(s => code.IsMatch(s.Value)).Select(s => $"{s.Key}: {s.Value}").Should().BeEmpty();
+    }
+
+    // Every numbered placeholder up to the highest one is used: "{0} … {2}" without {1} is a dropped argument.
+    [Fact]
+    public void PlaceholdersHaveNoGaps()
+    {
+        foreach (var (key, value) in AllStrings())
+        {
+            var used = Regex.Matches(value, @"(?<!\{)\{(\d+)(?:[,:][^}]*)?\}").Select(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).ToHashSet();
+            if (used.Count == 0) continue;
+            Enumerable.Range(0, used.Max() + 1).Should().BeSubsetOf(used, key);
+        }
+    }
+
+    [Fact]
+    public void OneGameOneRomSummaryFormats()
+    {
+        var text = string.Format(CultureInfo.InvariantCulture, Strings.Console_GameSHaveSeveralVersionsRegionPriorityOthersCoun, 3, string.Join(", ", "USA", "Europe"), 4);
+        text.Should().Be("3 game(s) have several versions. Region priority: USA, Europe. 4 file(s) will move.");
+    }
+
     [Fact]
     public void Labels_UseResourcesAndFallBackToTheKey()
     {

@@ -24,8 +24,12 @@ public sealed record ImportItem(string Source, bool IsDirectory, IReadOnlyList<s
     public bool WillChange => Skip is null && Console is not null;
 }
 
-/// <summary>What an import did: the moves to undo it and the files that failed.</summary>
-public sealed record ImportResult(IReadOnlyList<PathMove> Undo, IReadOnlyList<string> Created, IReadOnlyList<(string Path, string Error)> Failed, int Done);
+/// <summary>
+/// What an import did: the moves to undo it and the files that failed. <see cref="Cancelled"/>: it stopped early;
+/// what it did so far is still in <see cref="Undo"/> and <see cref="Created"/>.
+/// </summary>
+public sealed record ImportResult(IReadOnlyList<PathMove> Undo, IReadOnlyList<string> Created, IReadOnlyList<(string Path, string Error)> Failed, int Done,
+    bool Cancelled = false);
 
 /// <summary>
 /// "File → Add to library": sorts files into one folder per console under a library folder
@@ -146,10 +150,12 @@ public sealed class LibraryImport(IReadOnlyList<ConsoleDescriptor> consoles,
         var created = new List<string>();
         var failed = new List<(string, string)>();
         var items = plan.Where(i => i.WillChange && i.Destination is not null).ToList();
-        int attempted = 0;
+        int attempted = 0, done = 0;
         foreach (var item in items)
         {
-            ct.ThrowIfCancellationRequested();
+            // Cancelled: stop, and return what was done so far so it can be undone.
+            if (ct.IsCancellationRequested)
+                return new ImportResult(undo, created, failed, done, Cancelled: true);
             var folder = Path.GetDirectoryName(item.Destination!)!;
             var steps = new List<(string From, string To, bool IsDirectory)> { (item.Source, item.Destination!, item.IsDirectory) };
             steps.AddRange(item.Companions.Select(c => (c, Path.Combine(folder, Path.GetFileName(c)), false)));
@@ -159,6 +165,9 @@ public sealed class LibraryImport(IReadOnlyList<ConsoleDescriptor> consoles,
                 Directory.CreateDirectory(folder);
                 foreach (var step in steps)
                 {
+                    // Checked again here: the plan was made earlier, something may have appeared since.
+                    if (File.Exists(step.To) || Directory.Exists(step.To))
+                        throw new IOException($"'{step.To}' already exists");
                     if (mode == ImportMode.Copy) CopyEntry(step.From, step.To, step.IsDirectory, ct);
                     else if (step.IsDirectory) RomMover.MoveDirectoryVerified(step.From, step.To, ct);
                     else File.Move(step.From, step.To);
@@ -169,9 +178,10 @@ public sealed class LibraryImport(IReadOnlyList<ConsoleDescriptor> consoles,
                     if (mode == ImportMode.Copy) created.Add(step.To);
                     else undo.Add(new PathMove(step.To, step.From, step.IsDirectory));
                 }
+                done++;
                 AppLog.Info($"[Import] {(mode == ImportMode.Copy ? "Copied" : "Moved")} '{item.Source}' → '{item.Destination}'");
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
             {
                 // Put back what this item already moved, so a game never ends up split between two folders.
                 foreach (var step in finished.AsEnumerable().Reverse())
@@ -185,12 +195,14 @@ public sealed class LibraryImport(IReadOnlyList<ConsoleDescriptor> consoles,
                     {
                         AppLog.Warn($"[Import] Could not put back '{step.To}': {rollback.Message}");
                     }
+                if (ex is OperationCanceledException)
+                    return new ImportResult(undo, created, failed, done, Cancelled: true);
                 failed.Add((item.Source, ex.Message));
                 AppLog.Warn($"[Import] {item.Source}: {ex.Message}");
             }
             progress?.Report(++attempted * 100.0 / items.Count);
         }
-        return new ImportResult(undo, created, failed, items.Count - failed.Count);
+        return new ImportResult(undo, created, failed, done);
     }
 
     /// <summary>Deletes what a copy import created (its undo).</summary>
@@ -214,23 +226,11 @@ public sealed class LibraryImport(IReadOnlyList<ConsoleDescriptor> consoles,
     {
         if (!isDirectory)
         {
+            ct.ThrowIfCancellationRequested();
             File.Copy(from, to, overwrite: false);
             return;
         }
-        try
-        {
-            foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
-            {
-                ct.ThrowIfCancellationRequested();
-                var target = Path.Combine(to, Path.GetRelativePath(from, file));
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                File.Copy(file, target, overwrite: false);
-            }
-        }
-        catch
-        {
-            if (Directory.Exists(to)) Directory.Delete(to, recursive: true);
-            throw;
-        }
+        // Refuses an existing destination; a failed copy removes only what it created.
+        RomMover.CopyDirectoryVerified(from, to, ct);
     }
 }

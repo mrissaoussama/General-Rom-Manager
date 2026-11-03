@@ -1,60 +1,45 @@
-﻿using RomManagerShared.Utils;
+﻿using System.Globalization;
 using RomManagerShared.Base;
+using RomManagerShared.Utils;
 namespace RomManagerShared.Switch;
 
-public class SwitchUtils
+/// <summary>
+/// Switch title IDs: a base game has the low 13 bits clear (…000), its update is base | 0x800, and its DLC are
+/// (base | 0x1000) + index, index 1..0xFFF (so a DLC can end in 800 too).
+/// </summary>
+public static class SwitchUtils
 {
+    private const ulong LowBits = 0x1FFF;
+
+    public static bool TryParseTitleId(string? titleId, out ulong value)
+    {
+        value = 0;
+        return titleId is { Length: 16 }
+            && ulong.TryParse(titleId, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out value);
+    }
+
+    public static string Format(ulong titleId) => titleId.ToString("X16", CultureInfo.InvariantCulture);
+
     public static Type? GetRomMetadataClass(string titleId)
     {
-        if (titleId.EndsWith("000") && titleId.Length == 16)
-        {
-            return typeof(SwitchGame);
-        }
-        else if (titleId.EndsWith("800") && titleId.Length == 16)
-        {
-            return typeof(SwitchUpdate);
-        }
-        else if (titleId.Length == 16 && IsHexBetween001AndFFF(titleId.Substring(13, 3)) && !titleId.Substring(13, 3).Equals("800", StringComparison.OrdinalIgnoreCase))
-        {
-            return typeof(SwitchDLC);
-        }
-        else
+        if (!TryParseTitleId(titleId, out var id))
         {
             AppLog.Warn($"Unknown title ID format: {titleId}");
             return null;
         }
+        ulong low = id & LowBits;
+        if (low == 0) return typeof(SwitchGame);
+        if (low == 0x800) return typeof(SwitchUpdate);
+        if ((low & 0x1000) != 0 && (low & 0xFFF) != 0) return typeof(SwitchDLC);
+        AppLog.Warn($"Unknown title ID format: {titleId}");
+        return null;
     }
-    public static List<List<Rom>> GroupRomList(IEnumerable<Rom> romList)
-    {
-        Dictionary<string, List<Rom>> romGroups = [];
-        foreach (var rom in romList)
-        {
-            if (string.IsNullOrEmpty(rom.TitleID))
-                continue;
-            string modifiedTitleId = GetIdentifyingTitleID(rom.TitleID);
-            if (!romGroups.ContainsKey(modifiedTitleId))
-            {
-                romGroups[modifiedTitleId] = [];
-            }
-            romGroups[modifiedTitleId].Add(rom);
-        }
-        List<List<Rom>> groupedRomList = new(
-  romGroups.Values.Select(group => new List<Rom>(
-      group.OrderBy(rom => rom is Game)
-  ))
-);
-        return groupedRomList;
-    }
-    public static string GetIdentifyingTitleID(string titleId)
-    {
-        return titleId[..^3];
-    }
-    public static bool IsHexBetween001AndFFF(string hexValue)
-    {
-        int decimalValue;
-        return int.TryParse(hexValue, System.Globalization.NumberStyles.HexNumber, null, out decimalValue)
-            && decimalValue >= 1
-            && decimalValue <= 4095
-            && decimalValue != 2048; // Exclude "800"
-    }
+
+    /// <summary>The base game's title ID for a game, update or DLC ID; null when it is not a title ID.</summary>
+    public static string? BaseTitleId(string? titleId) =>
+        TryParseTitleId(titleId, out var id) ? Format(id & ~LowBits) : null;
+
+    /// <summary>The update's title ID for a game, update or DLC ID; null when it is not a title ID.</summary>
+    public static string? UpdateTitleId(string? titleId) =>
+        TryParseTitleId(titleId, out var id) ? Format((id & ~LowBits) | 0x800) : null;
 }

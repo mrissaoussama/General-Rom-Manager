@@ -228,14 +228,6 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-
-                        <TextBlock Classes="heading" Text="{x:Static res:Strings.Settings_Folders}" />
-                        <StackPanel Orientation="Horizontal" Spacing="4">
-                            <TextBlock Classes="label" Text="{x:Static res:Strings.Settings_PluginsFolder}" />
-                            <TextBox Text="{Binding PluginsDirectory.Value}" Width="320" />
-                            <Button Content="{x:Static res:Strings.Common_Browse}" Command="{Binding BrowsePluginsDirectoryCommand}" />
-                            <TextBlock Classes="status" Text="{Binding PluginsDirectory.Status.Text}" Foreground="{Binding PluginsDirectory.Status.Brush}" />
-                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
@@ -281,6 +273,7 @@
                     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
                         <Button Content="{x:Static res:Strings.Settings_ImportPluginZip}" Command="{Binding ImportPluginCommand}" />
                         <Button Content="{x:Static res:Strings.Settings_OpenPluginsFolder}" Command="{Binding OpenPluginsFolderCommand}" />
+                        <Button Content="{x:Static res:Strings.Settings_OpenPluginDataFolder}" Command="{Binding OpenPluginDataFolderCommand}" />
                         <Button Content="{x:Static res:Strings.Settings_ReloadPlugins}" Command="{Binding ReloadPluginsCommand}" />
                         <TextBlock Classes="status" Text="{Binding PluginStatus}" />
                     </StackPanel>

@@ -13,8 +13,11 @@ using System.Text;
 
 namespace RomManagerShared.Utils.ISO2GOD;
 
-internal class IsoDetails
+/// <summary>Reads an Xbox / Xbox 360 ISO's default.xbe / default.xex. Dispose it: it holds the ISO open.</summary>
+internal sealed class IsoDetails : IDisposable
 {
+    private static readonly TimeSpan XexToolTimeout = TimeSpan.FromMinutes(2);
+
     private IsoDetailsArgs args;
 
     private FileStream f;
@@ -24,6 +27,89 @@ internal class IsoDetails
     public IsoDetails()
     {
 
+    }
+
+    public void Dispose()
+    {
+        try { iso?.Dispose(); }
+        catch (Exception ex) { AppLog.Info($"closing ISO: {ex.Message}"); }
+        f?.Dispose();
+        iso = null;
+        f = null;
+    }
+
+    /// <summary>Runs xextool with a timeout (killed when it hangs); false when it could not run.</summary>
+    private static bool RunXexTool(string tool, string workingDirectory, string xexPath)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = tool,
+            WorkingDirectory = workingDirectory,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        psi.ArgumentList.Add("-d");
+        psi.ArgumentList.Add(".");
+        psi.ArgumentList.Add(xexPath);
+        try
+        {
+            using var process = Process.Start(psi);
+            if (process is null) return false;
+            if (!process.WaitForExit(XexToolTimeout))
+            {
+                try { process.Kill(entireProcessTree: true); } catch (Exception ex) { AppLog.Warn($"xextool kill failed: {ex.Message}"); }
+                AppLog.Warn($"xextool timed out on '{xexPath}'");
+                return false;
+            }
+            return true;
+        }
+        catch (Win32Exception ex)
+        {
+            AppLog.Warn($"xextool could not start: {ex.Message}");
+            return false;
+        }
+    }
+
+    private static void ReadXdbf(IsoDetailsResults isoDetailsResults, string titleidfile)
+    {
+        if (!File.Exists(titleidfile)) return;
+        Xdbf xdbf = new(File.ReadAllBytes(titleidfile));
+        try
+        {
+            isoDetailsResults.RawThumbnail = xdbf.GetResource(XdbfResource.Thumb, XdbfResourceType.TitleInfo);
+        }
+        catch (Exception)
+        {
+            try
+            {
+                isoDetailsResults.RawThumbnail = xdbf.GetResource(XdbfResource.Thumb, XdbfResourceType.Achievement);
+            }
+            catch (Exception ex)
+            {
+                AppLog.Warn(ex.Message);
+            }
+        }
+        foreach (uint type in (uint[])[3, 0])
+        {
+            try
+            {
+                var data = xdbf.GetResource(1u, (ushort)type);
+                int count = data[17];
+                isoDetailsResults.Name = Encoding.UTF8.GetString(data, 18, count);
+                return;
+            }
+            catch (Exception)
+            {
+                // try the next resource
+            }
+        }
+        isoDetailsResults.Name = "Unable to read name.";
+    }
+
+    private static void DeleteQuietly(string dir)
+    {
+        try { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+        catch (Exception ex) { AppLog.Info($"could not delete '{dir}': {ex.Message}"); }
     }
 
     public IsoDetailsResults? IsoDetails_DoWork(DoWorkEventArgs e)
@@ -62,28 +148,37 @@ internal class IsoDetails
     {
         try
         {
-            f = new FileStream(args.PathISO, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            f = FileUtils.OpenRead(args.PathISO);
             iso = new GDF(f);
+            return true;
         }
-        catch (IOException ex)
+        catch (Exception ex)
         {
-            AppLog.Warn(ex.Message);
+            AppLog.Warn($"{args.PathISO}: {ex.Message}");
+            Dispose();
+            return false;
         }
-        return true;
     }
     public static IsoDetailsResults readXbeFromFile(string xbefilepath)
     {
-        IsoDetailsResults isoDetailsResults = null;
         byte[] array = null;
         try
         {
-            array = File.ReadAllBytes(xbefilepath);
+            using var stream = FileUtils.OpenRead(xbefilepath);
+            array = new byte[stream.Length];
+            stream.ReadExactly(array);
         }
         catch (Exception ex)
         {
             AppLog.Warn(ex.Message);
             return null;
         }
+        return readXbeFromBytes(array);
+    }
+
+    public static IsoDetailsResults readXbeFromBytes(byte[] array)
+    {
+        IsoDetailsResults isoDetailsResults = null;
         using (XbeInfo xbeInfo = new(array))
         {
             if (!xbeInfo.IsValid)
@@ -139,8 +234,7 @@ internal class IsoDetails
 
     public IsoDetailsResults readXbeFromIso(DoWorkEventArgs e)
     {
-        IsoDetailsResults isoDetailsResults = null;
-        byte[] array = null;
+        byte[] array;
         try
         {
             array = iso.GetFile("default.xbe");
@@ -150,265 +244,103 @@ internal class IsoDetails
             AppLog.Warn(ex.Message);
             return null;
         }
-        using (XbeInfo xbeInfo = new(array))
+        return array is { Length: > 0 } ? readXbeFromBytes(array) : null;
+    }
+
+    private static IsoDetailsResults readXexHeader(byte[] array)
+    {
+        using XexInfo xexInfo = new(array);
+        if (!xexInfo.IsValid || !xexInfo.Header.ContainsKey(XexInfoFields.ExecutionInfo))
         {
-            if (!xbeInfo.IsValid)
-            {
-                return null;
-            }
-            isoDetailsResults = new IsoDetailsResults(xbeInfo.Certifcate.TitleName, xbeInfo.Certifcate.TitleID, xbeInfo.Certifcate.DiskNumber != 0 ? xbeInfo.Certifcate.DiskNumber.ToString() : "1")
-            {
-                DiscCount = "1"
-            };
-            foreach (XbeSection section in xbeInfo.Sections)
-            {
-                if (!(section.Name == "$$XSIMAGE"))
-                {
-                    continue;
-                }
-                try
-                {
-                    XPR xPR = new(section.Data);
-                    DDS dDS = xPR.ConvertToDDS(64, 64);
-                    isoDetailsResults.RawThumbnail = EncodeThumbnail(xPR.Format, dDS, 64);
-
-                }
-                catch (Exception ex2)
-                {
-                    AppLog.Info(ex2.Message);
-                }
-            }
-            if (isoDetailsResults.RawThumbnail == null)
-            {
-                foreach (XbeSection section2 in xbeInfo.Sections)
-                {
-                    if (!(section2.Name == "$$XTIMAGE"))
-                    {
-                        continue;
-                    }
-                    try
-                    {
-                        XPR xPR2 = new(section2.Data);
-                        DDS dDS2 = xPR2.ConvertToDDS(128, 128);
-                        isoDetailsResults.RawThumbnail = EncodeThumbnail(xPR2.Format, dDS2, 128);
-
-                    }
-                    catch (Exception ex3)
-                    {
-                        AppLog.Info(ex3.Message);
-                    }
-                }
-            }
+            return null;
         }
-        return isoDetailsResults;
+        XexExecutionInfo xexExecutionInfo = (XexExecutionInfo)xexInfo.Header[XexInfoFields.ExecutionInfo];
+        return new IsoDetailsResults("", DataConversion.BytesToHexString(xexExecutionInfo.TitleID), DataConversion.BytesToHexString(xexExecutionInfo.MediaID), xexExecutionInfo.Platform.ToString(), xexExecutionInfo.ExecutableType.ToString(), xexExecutionInfo.DiscNumber.ToString(), xexExecutionInfo.DiscCount.ToString());
     }
 
     public IsoDetailsResults readXexFromIso(DoWorkEventArgs e)
     {
-        IsoDetailsResults isoDetailsResults = null;
-        byte[] array = null;
-        string text = null;
-        string text2 = null;
+        byte[] array;
         try
         {
             array = iso.GetFile("default.xex");
-            text2 = args.PathTemp;
-            text = text2 + "default.xex";
-            if (array == null || array.Length == 0)
-            {
-                return null;
-            }
-            File.WriteAllBytes(text, array);
         }
         catch (Exception ex)
         {
             AppLog.Warn(ex.Message);
             return null;
         }
-        using (XexInfo xexInfo = new(array))
+        if (array is not { Length: > 0 })
         {
-            if (!xexInfo.IsValid)
-            {
-                return null;
-            }
-            if (xexInfo.Header.ContainsKey(XexInfoFields.ExecutionInfo))
-            {
-                XexExecutionInfo xexExecutionInfo = (XexExecutionInfo)xexInfo.Header[XexInfoFields.ExecutionInfo];
-                isoDetailsResults = new IsoDetailsResults("", DataConversion.BytesToHexString(xexExecutionInfo.TitleID), DataConversion.BytesToHexString(xexExecutionInfo.MediaID), xexExecutionInfo.Platform.ToString(), xexExecutionInfo.ExecutableType.ToString(), xexExecutionInfo.DiscNumber.ToString(), xexExecutionInfo.DiscCount.ToString());
-            }
+            return null;
         }
-        Process process = new()
-        {
-            EnableRaisingEvents = false
-        };
-        process.StartInfo.FileName = args.PathXexTool;
-        if (isoDetailsResults is null || !File.Exists(process.StartInfo.FileName))
-        {
-            return isoDetailsResults; // ID-only without xextool
-        }
-        process.StartInfo.WorkingDirectory = text2;
-        process.StartInfo.Arguments = "-d . default.xex";
-        process.StartInfo.UseShellExecute = false;
-        process.StartInfo.RedirectStandardOutput = false;
-        process.StartInfo.CreateNoWindow = true;
-        try
-        {
-            process.Start();
-            process.WaitForExit();
-            process.Close();
-        }
-        catch (Win32Exception)
+        var isoDetailsResults = readXexHeader(array);
+        // Header fields need no tool; xextool only adds name and icon. It reads a file, so the XEX is written to a
+        // unique temp folder (never a fixed name shared by parallel scans) that is deleted afterwards.
+        if (isoDetailsResults is null || string.IsNullOrEmpty(args.PathXexTool) || !File.Exists(args.PathXexTool))
         {
             return isoDetailsResults;
         }
-        if (File.Exists(text2 + isoDetailsResults.TitleID))
+        var dumpDir = Path.Combine(args.PathTemp, "xex-" + Guid.NewGuid().ToString("N"));
+        try
         {
-            Xdbf xdbf = new(File.ReadAllBytes(text2 + isoDetailsResults.TitleID));
-            try
-            {
-                byte[] resource = xdbf.GetResource(XdbfResource.Thumb, XdbfResourceType.TitleInfo);
-                isoDetailsResults.RawThumbnail = resource;
-            }
-            catch (Exception)
-            {
-                try
-                {
-                    byte[] resource2 = xdbf.GetResource(XdbfResource.Thumb, XdbfResourceType.Achievement);
-                    isoDetailsResults.RawThumbnail = resource2;
-                }
-                catch (Exception ex)
-                {
-                    AppLog.Warn(ex.Message);
-                }
-            }
-            try
-            {
-                MemoryStream memoryStream = new(xdbf.GetResource(1u, 3));
-                memoryStream.Seek(17L, SeekOrigin.Begin);
-                int count = memoryStream.ReadByte();
-                isoDetailsResults.Name = Encoding.UTF8.GetString(memoryStream.ToArray(), 18, count);
-                memoryStream.Close();
-            }
-            catch (Exception)
-            {
-                try
-                {
-                    MemoryStream memoryStream2 = new(xdbf.GetResource(1u, 0));
-                    memoryStream2.Seek(17L, SeekOrigin.Begin);
-                    int count2 = memoryStream2.ReadByte();
-                    isoDetailsResults.Name = Encoding.UTF8.GetString(memoryStream2.ToArray(), 18, count2);
-                    memoryStream2.Close();
-                }
-                catch (Exception)
-                {
-                    isoDetailsResults.Name = "Unable to read name.";
-                }
-            }
+            Directory.CreateDirectory(dumpDir);
+            var xexPath = Path.Combine(dumpDir, "default.xex");
+            File.WriteAllBytes(xexPath, array);
+            if (RunXexTool(args.PathXexTool, dumpDir, xexPath))
+                ReadXdbf(isoDetailsResults, Path.Combine(dumpDir, isoDetailsResults.TitleID));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn(ex.Message);
+        }
+        finally
+        {
+            DeleteQuietly(dumpDir);
         }
         return isoDetailsResults;
     }
+
     public static IsoDetailsResults readXexFromFile(string xexfilepath)
     {
-        IsoDetailsResults isoDetailsResults = null;
-        byte[] array = null;
+        byte[] array;
         try
         {
-            array = File.ReadAllBytes(xexfilepath);
-            if (array == null || array.Length == 0)
-            {
-                return null;
-            }
+            using var stream = FileUtils.OpenRead(xexfilepath);
+            array = new byte[stream.Length];
+            stream.ReadExactly(array);
         }
         catch (Exception ex)
         {
             AppLog.Warn(ex.Message);
             return null;
         }
-        using (XexInfo xexInfo = new(array))
+        if (array.Length == 0)
         {
-            if (!xexInfo.IsValid)
-            {
-                return null;
-            }
-            if (xexInfo.Header.ContainsKey(XexInfoFields.ExecutionInfo))
-            {
-                XexExecutionInfo xexExecutionInfo = (XexExecutionInfo)xexInfo.Header[XexInfoFields.ExecutionInfo];
-                isoDetailsResults = new IsoDetailsResults("", DataConversion.BytesToHexString(xexExecutionInfo.TitleID), DataConversion.BytesToHexString(xexExecutionInfo.MediaID), xexExecutionInfo.Platform.ToString(), xexExecutionInfo.ExecutableType.ToString(), xexExecutionInfo.DiscNumber.ToString(), xexExecutionInfo.DiscCount.ToString());
-            }
+            return null;
         }
-        Process process = new()
-        {
-            EnableRaisingEvents = false
-        };
+        var isoDetailsResults = readXexHeader(array);
         // Header fields above need no tool; xextool only adds name and icon.
-        process.StartInfo.FileName = Xbox360Configuration.GetXexToolPath();
-        if (isoDetailsResults is null || !File.Exists(process.StartInfo.FileName))
+        var tool = Xbox360Configuration.GetXexToolPath();
+        if (isoDetailsResults is null || !File.Exists(tool))
         {
             return isoDetailsResults;
         }
-        var dumpDir = Path.Combine(FileUtils.GetTempDirectory(), Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dumpDir);
-        process.StartInfo.WorkingDirectory = dumpDir;
-        process.StartInfo.Arguments = $"-d . \"{xexfilepath}\"";
-        process.StartInfo.UseShellExecute = false;
-        process.StartInfo.RedirectStandardOutput = false;
-        process.StartInfo.CreateNoWindow = true;
+        var dumpDir = Path.Combine(FileUtils.GetTempDirectory(), "xex-" + Guid.NewGuid().ToString("N"));
         try
         {
-            process.Start();
-            process.WaitForExit();
-            process.Close();
+            Directory.CreateDirectory(dumpDir);
+            if (RunXexTool(tool, dumpDir, xexfilepath))
+                ReadXdbf(isoDetailsResults, Path.Combine(dumpDir, isoDetailsResults.TitleID));
         }
-        catch (Win32Exception)
+        catch (Exception ex)
         {
-            return isoDetailsResults;
+            AppLog.Warn(ex.Message);
         }
-        var titleidfile = Path.Combine(dumpDir, isoDetailsResults.TitleID);
-        if (File.Exists(titleidfile))
+        finally
         {
-            Xdbf xdbf = new(File.ReadAllBytes(titleidfile));
-            try
-            {
-                byte[] resource = xdbf.GetResource(XdbfResource.Thumb, XdbfResourceType.TitleInfo);
-                isoDetailsResults.RawThumbnail = resource;
-            }
-            catch (Exception)
-            {
-                try
-                {
-                    byte[] resource2 = xdbf.GetResource(XdbfResource.Thumb, XdbfResourceType.Achievement);
-                    isoDetailsResults.RawThumbnail = resource2;
-                }
-                catch (Exception ex)
-                {
-                    AppLog.Warn(ex.Message);
-                }
-            }
-            try
-            {
-                MemoryStream memoryStream = new(xdbf.GetResource(1u, 3));
-                memoryStream.Seek(17L, SeekOrigin.Begin);
-                int count = memoryStream.ReadByte();
-                isoDetailsResults.Name = Encoding.UTF8.GetString(memoryStream.ToArray(), 18, count);
-                memoryStream.Close();
-            }
-            catch (Exception)
-            {
-                try
-                {
-                    MemoryStream memoryStream2 = new(xdbf.GetResource(1u, 0));
-                    memoryStream2.Seek(17L, SeekOrigin.Begin);
-                    int count2 = memoryStream2.ReadByte();
-                    isoDetailsResults.Name = Encoding.UTF8.GetString(memoryStream2.ToArray(), 18, count2);
-                    memoryStream2.Close();
-                }
-                catch (Exception)
-                {
-                    isoDetailsResults.Name = "Unable to read name.";
-                }
-            }
+            DeleteQuietly(dumpDir);
         }
-        try { Directory.Delete(dumpDir, true); } catch { /* best-effort */ }
         return isoDetailsResults;
     }
 

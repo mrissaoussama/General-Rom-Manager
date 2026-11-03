@@ -17,12 +17,23 @@ without the approval prompt. Enter a free RAWG API key (<https://rawg.io/login>)
 Settings → Plugins → GameMetadataFetcher. The options appear when you right-click a ROM (table or cards).
 
 Plugins you add yourself go in `<data folder>/Plugins/<Name>/` (or Settings → Plugins → Import a zip) and are
-approved, with their permissions, before they load.
+approved, with their permissions, before they load. The approval pins every DLL and `deps.json` in the plugin's
+folder: a changed dependency needs approval again. Importing a new version of a loaded plugin installs it at the
+next start. A plugin's settings and files live in `<data folder>/PluginData/<Name>/`, so updating it keeps them.
 
-## The contract (plugin API 1)
+Build with `<EnableDynamicLoading>true</EnableDynamicLoading>` and reference RomManager.Abstractions with
+`<Private>false</Private><ExcludeAssets>runtime</ExcludeAssets>` (the template does): NuGet packages the plugin uses
+are copied next to it, and the plugin's `deps.json` tells RomManager where they are. The contract
+(RomManager.Abstractions, `Microsoft.Extensions.*.Abstractions`, Avalonia) always comes from the app.
+
+## The contract (plugin API 1.1)
+
+The `[Plugin]` name is the plugin's id: unique (a plugin whose name is already loaded, such as a bundled one, is
+refused), equal to `PluginName`, and made of letters, digits, spaces, dots, dashes and underscores (up to 64).
+Plugins built for API 1.0 still load; the app loads the same major version up to its own minor version.
 
 ```csharp
-[assembly: PluginApiVersion(PluginApi.Version)]
+[assembly: PluginApiVersion(PluginApi.Version, PluginApi.Minor)]
 
 [Plugin("MyPlugin", "1.0.0", Description = "Does something cool",
     Permissions = [PluginPermission.Network, PluginPermission.LibraryMetadata])]
@@ -47,6 +58,7 @@ public sealed class MyPlugin : IPlugin
         },
     ];
 
+    // The context is only valid during this call: keep what it gives you (an HttpClient), not the context.
     public Task InitializeAsync(IPluginContext ctx) => Task.CompletedTask;
 
     // Runs in the app's operation queue: Cancel fires the token.
@@ -78,7 +90,7 @@ What `IPluginContext` offers:
 | `CreateHttpClient()` | Needs `Network` |
 | `OpenFile(path, mode, access)` | Free inside `PluginDataDirectory`, else needs `FileSystem` |
 | `StartProcess(startInfo)` | Needs `ExternalProcess` |
-| `Services` | Database services only with `Database` |
+| `Services` | An allow-list: logging; database services with `Database`; `IHttpClientFactory` with `Network`. Nothing else (no `IServiceProvider`, scope factory or plugin manager) |
 | `Settings`, `Logger`, `PluginDataDirectory`, `ConfigFilePath` | |
 
 ## Settings
@@ -86,7 +98,7 @@ What `IPluginContext` offers:
 Implement `IPluginSettings` to declare options (`PluginSettingDescriptor`: key, label, Text / Secret / Boolean,
 default). Settings → Plugins shows them; the values are saved in the plugin's data folder (`settings.json`)
 and handed to the plugin as `IPluginContext.Settings`. Secret values are encrypted for the current user (DPAPI)
-on Windows; elsewhere the file is made readable by the user only.
+on Windows; elsewhere the file is created readable by the user only (0600).
 
 ## Library hooks
 
@@ -94,6 +106,8 @@ Implement `ILibraryHooks` to hear about the library, off the UI thread, for the 
 
 - `OnScanCompletedAsync`: the console, every rom, and the roms added or removed since the library was last shown.
 - `OnFilesChangedAsync` (optional, default no-op): files renamed, moved (also by an undo) or deleted from the app.
+
+Plugins' hooks run side by side; one that throws is logged, and the app stops waiting for one after 30 seconds.
 
 ## Permissions
 

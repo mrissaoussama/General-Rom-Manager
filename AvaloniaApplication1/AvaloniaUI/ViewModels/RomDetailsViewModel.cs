@@ -47,7 +47,7 @@ public sealed partial class RomDetailsViewModel : ViewModelBase, IDisposable
         var src = rom.RomSource;
 
         Properties = rom.Properties
-            .Where(kv => !string.IsNullOrWhiteSpace(kv.Value) && kv.Value != "N/A" && !SpecialKeys.Contains(kv.Key))
+            .Where(kv => !string.IsNullOrWhiteSpace(kv.Value) && kv.Value != Strings.Rom_NotAvailable && !SpecialKeys.Contains(kv.Key))
             .Select(kv => new DetailRow(Labels.Property(kv.Key), kv.Value))
             .ToList();
         Hashes = src.Hashes?.Select(h => new DetailRow(h.Type.ToString(), h.Value ?? "")).ToList() ?? [];
@@ -81,7 +81,9 @@ public sealed partial class RomDetailsViewModel : ViewModelBase, IDisposable
 
     private async Task LoadSavesAsync()
     {
-        var saves = await Task.Run(() => ConsoleViewModelBase.FindSaves(Rom, Rom.Console));
+        // The emulator path is read here: Settings belongs to the UI thread.
+        var emulator = ConsoleViewModelBase.EmulatorPathFor(Rom, Rom.Console);
+        var saves = await Task.Run(() => ConsoleViewModelBase.FindSaves(Rom, Rom.Console, emulator));
         if (_cts.IsCancellationRequested) return;
         foreach (var save in saves) Saves.Add(new DetailRow(save.Source, save.Path));
         OnPropertyChanged(nameof(HasSaves));

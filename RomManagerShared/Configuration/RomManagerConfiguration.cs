@@ -57,8 +57,15 @@ public static class RomManagerConfiguration
         (T)_consoleOptions.GetOrAdd((consoleId, typeof(T)),
             key => Configuration.GetSection($"Consoles:{key.Item1}").Get<T>() ?? new T());
 
+    /// <summary>
+    /// Replaces the configured base folder (database, logs, plugin data). The test project points it at a temp folder
+    /// so tests never touch the developer's own library.
+    /// </summary>
+    public static string? BaseFolderOverride { get; set; }
+
     public static string GetBaseFolderPath()
     {
+        if (!string.IsNullOrEmpty(BaseFolderOverride)) return BaseFolderOverride;
         // Honour the explicit BaseDirectory so users can point to any writable drive.
         var configured = Options.GlobalPaths.BaseDirectory;
         return !string.IsNullOrWhiteSpace(configured)
@@ -79,6 +86,13 @@ public static class RomManagerConfiguration
     public static string GetErrorLogPath() => Loaded(Options.GlobalPaths.ErrorLogs);
     public static string GetPluginsPath() => Loaded(Options.GlobalPaths.Plugins);
     public static string GetCachePath() => Loaded(Options.GlobalPaths.Cache);
+
+    /// <summary>
+    /// <c>&lt;base&gt;/PluginData</c>: one folder per plugin id (settings, secrets, files it keeps). Apart from the
+    /// plugins folder, so replacing a plugin never touches its data. Available before <see cref="Load"/>.
+    /// </summary>
+    public static string GetPluginDataPath() =>
+        Path.Combine(string.IsNullOrEmpty(BaseFolder) ? GetBaseFolderPath() : BaseFolder, "PluginData");
     private static string Loaded(string relative) => ConfigurationLoaded ? UnderBase(relative) : string.Empty;
 
     public static string GetDatsPath() => UnderBase(Options.GlobalPaths.Dats);

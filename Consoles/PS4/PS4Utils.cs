@@ -7,7 +7,7 @@ public class PS4Utils
     static byte[] PKG_Magic = [127, 67, 78, 84];
     public static bool IsPS4PKG(string path)
     {
-        FileStream pkgstream = new(path, FileMode.Open, FileAccess.Read);
+        using FileStream pkgstream = FileUtils.OpenRead(path);
         using BinaryReader binaryReader = new(pkgstream);
         byte[] a = binaryReader.ReadBytes(4);
         return BinUtils.CompareBytes(a, PKG_Magic);

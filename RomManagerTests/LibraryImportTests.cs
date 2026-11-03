@@ -155,7 +155,7 @@ public sealed class LibraryImportTests : IDisposable
         var service = new RomOperationService(queue, new ServiceCollection().BuildServiceProvider());
 
         var op = service.EnqueueImport(plan, ImportMode.Move);
-        for (int i = 0; i < 200 && !op.IsFinished; i++) await Task.Delay(20, TestContext.Current.CancellationToken);
+        await TestWait.Finished(op);
 
         op.State.Should().Be(OperationState.Completed);
         System.IO.File.Exists(Path.Combine(Library, "Nintendo DS", "Mario.nds")).Should().BeTrue();

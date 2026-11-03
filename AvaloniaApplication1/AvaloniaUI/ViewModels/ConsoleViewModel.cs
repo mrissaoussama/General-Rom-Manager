@@ -29,6 +29,13 @@ public sealed partial class ConsoleViewModel<T> : ConsoleViewModelBase where T :
     private readonly IServiceProvider _serviceProvider;
     private readonly List<LibraryWatcher> _watchers = [];
     private readonly ILibraryRoots _roots;
+    // One scope for the page's lifetime: the manager, its parsers and title-info providers (and their title
+    // databases) are created and loaded once, not per scan. The library database is not in it (one per load).
+    private IServiceScope? _scope;
+    // Fingerprint of the title-database files when Setup last ran; Setup runs again only when they changed.
+    private string? _setupFingerprint;
+    private bool _setupDone;
+    private readonly SemaphoreSlim _setupGate = new(1, 1);
 
     public ConsoleViewModel(string consoleName, IServiceProvider serviceProvider)
         : base(consoleName, serviceProvider.GetService<ImageCache>())
@@ -36,10 +43,36 @@ public sealed partial class ConsoleViewModel<T> : ConsoleViewModelBase where T :
         _serviceProvider = serviceProvider;
         _roots = serviceProvider.GetService<ILibraryRoots>() ?? new LibraryRoots();
         RefreshRequirements();
-        using var scope = serviceProvider.CreateScope();
-        var manager = scope.ServiceProvider.GetService<ConsoleManager<T>>();
+        var manager = Manager;
         CanCheckUpdates = manager is IMissingUpdateReporter;
         CanCheckDlc = manager is IMissingDlcReporter;
+    }
+
+    private IServiceProvider Services
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+            return (_scope ??= _serviceProvider.CreateScope()).ServiceProvider;
+        }
+    }
+
+    private ConsoleManager<T>? Manager => Services.GetService<ConsoleManager<T>>();
+
+    /// <summary>Loads the title databases off the UI thread: the first time, after a full rescan, or when their files changed.</summary>
+    private async Task EnsureSetupAsync(ConsoleManager<T> manager, bool force, CancellationToken ct)
+    {
+        await _setupGate.WaitAsync(ct);
+        try
+        {
+            var fingerprint = await Task.Run(() => manager.TitleInfoProviderManager?.DataFingerprint ?? "", ct);
+            if (_setupDone && !force && fingerprint == _setupFingerprint) return;
+            await Task.Run(manager.Setup, ct);
+            // Read again: loading can download or create the files the fingerprint covers.
+            _setupFingerprint = await Task.Run(() => manager.TitleInfoProviderManager?.DataFingerprint ?? "", CancellationToken.None);
+            _setupDone = true;
+        }
+        finally { _setupGate.Release(); }
     }
 
     public override IReadOnlyList<string> LibraryRootFolders => _roots.GetRoots(_consoleType);
@@ -57,15 +90,15 @@ public sealed partial class ConsoleViewModel<T> : ConsoleViewModelBase where T :
 
     public override IReadOnlyList<RomManagerShared.Utils.Dat.DatIndex> GetDatIndexes()
     {
-        using var scope = _serviceProvider.CreateScope();
-        return [.. scope.ServiceProvider.GetServices<ITitleInfoProvider<T>>()
+        if (IsDisposed) return [];
+        return [.. Services.GetServices<ITitleInfoProvider<T>>()
             .OfType<RomManagerShared.Utils.Dat.IDatSource>()
             .Select(s => s.Index).OfType<RomManagerShared.Utils.Dat.DatIndex>()];
     }
 
     public override async Task<RomManagerShared.Utils.Dat.DatCoverage?> GetDatCoverageAsync()
     {
-        var indexes = GetDatIndexes();
+        var indexes = await Task.Run(GetDatIndexes);
         if (indexes.Count == 0) return null;
         var library = Roms.Select(r => r.RomSource).ToList();
         return await Task.Run(() => RomManagerShared.Utils.Dat.DatCoverage.Compute(indexes, library));
@@ -73,15 +106,14 @@ public sealed partial class ConsoleViewModel<T> : ConsoleViewModelBase where T :
 
     public override async Task<int?> CountMissingUpdatesAsync()
     {
-        if (!CanCheckUpdates || Roms.Count == 0) return null;
+        if (!CanCheckUpdates || Roms.Count == 0 || IsDisposed) return null;
         try
         {
-            using var scope = _serviceProvider.CreateScope();
             // Online checks (PS4) run only when asked for, never for the dashboard total.
-            if (scope.ServiceProvider.GetService<ConsoleManager<T>>() is not IMissingUpdateReporter { HasVersionDatabase: true, IsOnline: false } reporter)
+            if (Manager is not IMissingUpdateReporter { HasVersionDatabase: true, IsOnline: false } reporter)
                 return null;
             var library = Roms.Select(r => r.RomSource).ToList();
-            return (await reporter.FindMissingUpdatesAsync(library)).Count;
+            return (await Task.Run(() => reporter.FindMissingUpdatesAsync(library))).Count;
         }
         catch (Exception ex)
         {
@@ -92,8 +124,7 @@ public sealed partial class ConsoleViewModel<T> : ConsoleViewModelBase where T :
 
     protected override async Task CheckMissingDlcAsync()
     {
-        using var scope = _serviceProvider.CreateScope();
-        if (scope.ServiceProvider.GetService<ConsoleManager<T>>() is not IMissingDlcReporter reporter) return;
+        if (Manager is not IMissingDlcReporter reporter) return;
         try
         {
             StatusMessage = Strings.Console_CheckingForMissingDLC;
@@ -115,8 +146,7 @@ public sealed partial class ConsoleViewModel<T> : ConsoleViewModelBase where T :
 
     protected override async Task CheckMissingUpdatesAsync()
     {
-        using var scope = _serviceProvider.CreateScope();
-        if (scope.ServiceProvider.GetService<ConsoleManager<T>>() is not IMissingUpdateReporter reporter) return;
+        if (Manager is not IMissingUpdateReporter reporter) return;
         try
         {
             if (!reporter.HasVersionDatabase)
@@ -134,7 +164,7 @@ public sealed partial class ConsoleViewModel<T> : ConsoleViewModelBase where T :
 
             StatusMessage = Strings.Console_CheckingForMissingUpdates;
             var library = Roms.Select(r => r.RomSource).ToList();
-            var missing = await reporter.FindMissingUpdatesAsync(library);
+            var missing = await Task.Run(() => reporter.FindMissingUpdatesAsync(library));
             StatusMessage = missing.Count == 0 ? Strings.Console_AllGamesAreUpToDate : string.Format(Strings.Console_GameSHaveNewerUpdates, missing.Count);
             var summary = missing.Count == 0
                 ? Strings.Console_EveryGameInTheLibraryHasItsLatestUpdate
@@ -152,11 +182,11 @@ public sealed partial class ConsoleViewModel<T> : ConsoleViewModelBase where T :
 
     public override IEnumerable<IConsoleRomAction> GetContextActionsForSelection(IEnumerable<Rom> selectedRoms)
     {
-        using var scope = _serviceProvider.CreateScope();
-        var manager = scope.ServiceProvider.GetService<ConsoleManager<T>>();
-        var backendActions = (manager as IHasContextMenuActions)?.GetContextMenuActions() ?? [];
+        if (IsDisposed) return [];
+        // The page's scope: actions stay valid after the menu closes (they run later, in the queue).
+        var backendActions = (Manager as IHasContextMenuActions)?.GetContextMenuActions() ?? [];
 
-        var pluginManager = scope.ServiceProvider.GetService<PluginManager>();
+        var pluginManager = Services.GetService<PluginManager>();
         var pluginActions = pluginManager is null
             ? []
             : pluginManager.GetPluginsForConsole(ConsoleName)
@@ -171,8 +201,7 @@ public sealed partial class ConsoleViewModel<T> : ConsoleViewModelBase where T :
     {
         try
         {
-            using var scope = _serviceProvider.CreateScope();
-            return scope.ServiceProvider.GetService<ConsoleManager<T>>()?.GetAllRequirements() ?? [];
+            return Manager?.GetAllRequirements() ?? [];
         }
         catch { return []; }
     }
@@ -182,6 +211,7 @@ public sealed partial class ConsoleViewModel<T> : ConsoleViewModelBase where T :
 
     protected override async Task LoadAsync(bool fullRescan)
     {
+        if (IsDisposed) return;
         ScanCts?.Cancel();
         using var cts = ScanCts = new CancellationTokenSource();
         var ct = cts.Token;
@@ -189,12 +219,15 @@ public sealed partial class ConsoleViewModel<T> : ConsoleViewModelBase where T :
         await _scanGate.WaitAsync();
         try
         {
+            ct.ThrowIfCancellationRequested();
             IsLoading = true;
             IsIndeterminate = true;
+            LoadError = null;
             StatusMessage = Strings.Console_LoadingLibrary;
-            using var scope = _serviceProvider.CreateScope();
-            var manager = scope.ServiceProvider.GetRequiredService<ConsoleManager<T>>();
-            var scanner = scope.ServiceProvider.GetRequiredService<LibraryScanner>();
+            var manager = Manager ?? throw new InvalidOperationException($"No manager registered for {ConsoleName}");
+            // The library database: one context per load (EF contexts are not long-lived or thread-safe).
+            using var dbScope = _serviceProvider.CreateScope();
+            var scanner = dbScope.ServiceProvider.GetRequiredService<LibraryScanner>();
 
             var cached = await scanner.LoadCachedAsync(libraryKey, ct);
             ShowRoms(cached);
@@ -211,17 +244,20 @@ public sealed partial class ConsoleViewModel<T> : ConsoleViewModelBase where T :
             }
 
             StatusMessage = cached.Count > 0 ? string.Format(Strings.Console_ROMsCheckingForChanges, cached.Count) : Strings.Console_Scanning;
-            await manager.Setup();
+            await EnsureSetupAsync(manager, force: fullRescan, ct);
 
-            var progress = new Progress<ScanProgress>(p =>
+            var progress = new ThrottledProgress<ScanProgress>(p =>
             {
+                if (ct.IsCancellationRequested) return;
                 IsIndeterminate = p.Total == 0;
                 ProgressPercent = p.Total > 0 ? p.Processed * 100.0 / p.Total : 0;
                 if (p.CurrentFile is not null)
                     StatusMessage = string.Format(Strings.Console_Scanning2, p.Processed + 1, p.Total, Path.GetFileName(p.CurrentFile));
             });
+            // Settings belong to the UI thread; the scan reads a copy of the options.
+            var options = roots.Distinct().ToDictionary(r => r, r => Settings.Instance.GetScanOptions(ConsoleName, r));
             var roms = await scanner.ScanAsync(manager, libraryKey, roots, fullRescan, progress, ct,
-                root => Settings.Instance.GetScanOptions(ConsoleName, root));
+                root => options.TryGetValue(root, out var o) ? o : ScanOptions.For(root, null, null));
             ShowRoms(roms);
             StatusMessage = scanner.Unrecognized.Count == 0
                 ? string.Format(Strings.Console_LoadedROMs, Roms.Count)
@@ -233,7 +269,9 @@ public sealed partial class ConsoleViewModel<T> : ConsoleViewModelBase where T :
             if (_serviceProvider.GetService<PluginManager>() is { Plugins.Count: > 0 } plugins)
             {
                 var scan = LibraryScanCompleted.Diff(ConsoleName, cached, roms);
-                _ = Task.Run(() => plugins.NotifyScanCompletedAsync(scan, p => Settings.Instance.IsPluginEnabled(p.PluginName)), CancellationToken.None);
+                var disabled = Settings.Instance.PluginSettings.Where(p => !p.Enabled).Select(p => p.PluginName)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                _ = Task.Run(() => plugins.NotifyScanCompletedAsync(scan, p => !disabled.Contains(p.PluginName)), CancellationToken.None);
             }
             EnsureWatchers(roots, manager.RomParserExecutor.GetSupportedExtensions());
         }
@@ -245,6 +283,7 @@ public sealed partial class ConsoleViewModel<T> : ConsoleViewModelBase where T :
         {
             AppLog.Warn($"[{ConsoleName}] LoadData failed: {ex}");
             StatusMessage = string.Format(Strings.Console_Error, ex.Message);
+            LoadError = ex.Message;
         }
         finally
         {
@@ -259,10 +298,10 @@ public sealed partial class ConsoleViewModel<T> : ConsoleViewModelBase where T :
     // Rescan (incrementally) when files change under any of the ROM folders.
     private void EnsureWatchers(IReadOnlyList<string> roots, IEnumerable<string> extensions)
     {
+        if (IsDisposed) return;
         var wanted = roots.Where(Directory.Exists).ToList();
         if (_watchers.Select(w => w.Root).SequenceEqual(wanted)) return;
-        foreach (var w in _watchers) w.Dispose();
-        _watchers.Clear();
+        DisposeWatchers();
         var exts = extensions.ToList();
         foreach (var root in wanted)
         {
@@ -271,7 +310,7 @@ public sealed partial class ConsoleViewModel<T> : ConsoleViewModelBase where T :
                 var watcher = new LibraryWatcher(root, exts);
                 watcher.Changed += () => Dispatcher.UIThread.Post(() =>
                 {
-                    if (!IsLoading) _ = LoadData();
+                    if (!IsLoading && !IsDisposed) _ = LoadData();
                 });
                 _watchers.Add(watcher);
             }
@@ -280,6 +319,33 @@ public sealed partial class ConsoleViewModel<T> : ConsoleViewModelBase where T :
                 AppLog.Warn($"[{ConsoleName}] Folder watcher unavailable for {root}: {ex.Message}");
             }
         }
+    }
+
+    private void DisposeWatchers()
+    {
+        foreach (var w in _watchers) w.Dispose();
+        _watchers.Clear();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (!disposing) return;
+        DisposeWatchers();
+        // A scan still running holds the gate; the scope goes once it has stopped.
+        var scope = _scope;
+        _scope = null;
+        if (scope is null) return;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _scanGate.WaitAsync();
+                _scanGate.Release();
+                scope.Dispose();
+            }
+            catch (Exception ex) { AppLog.Warn($"[{ConsoleName}] Dispose: {ex.Message}"); }
+        });
     }
 
     public override IReadOnlyList<(string PropName, string Header, bool UsesDictionaryLookup)> GetColumnDescriptors()
@@ -364,11 +430,28 @@ internal sealed class PluginRomAction(IPlugin plugin, int optionIndex, PluginOpt
         CancellationToken cancellationToken = default, IProgress<double>? progress = null)
     {
         var pm = services.GetRequiredService<PluginManager>();
-        _changes = await pm.ExecuteAsync(plugin.PluginName, optionIndex, selectedRoms.ToList(), progress, cancellationToken, consoleId);
+        try
+        {
+            _changes = await pm.ExecuteAsync(plugin.PluginName, optionIndex, selectedRoms.ToList(), progress, cancellationToken, consoleId);
+        }
+        catch (Exception ex) when (ex is PluginRunException or PluginRunCanceledException)
+        {
+            // Metadata saved before the failure or cancel stays undoable.
+            _changes = PluginManager.ChangesOf(ex);
+            throw;
+        }
     }
 
     public Task UndoAsync(IServiceProvider services, CancellationToken cancellationToken = default) =>
         services.GetRequiredService<PluginManager>().UndoMetadataAsync(_changes, cancellationToken);
+
+    // This run's changes, so running the action again does not change what this undo restores.
+    public Func<IServiceProvider, CancellationToken, Task>? CaptureUndo()
+    {
+        var changes = _changes;
+        return changes.Count == 0 ? null
+            : (services, ct) => services.GetRequiredService<PluginManager>().UndoMetadataAsync(changes, ct);
+    }
 }
 
 public class DictionaryItemConverter : IValueConverter

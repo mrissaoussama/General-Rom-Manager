@@ -18,7 +18,7 @@ internal static class Shell
     /// <summary>Asks for a CSV or JSON path and writes the rows there; returns the path or null when cancelled.</summary>
     public static async Task<string?> ExportAsync(IDialogService dialogs, string suggestedName, IReadOnlyList<RomManagerShared.Utils.ExportRow> rows)
     {
-        var path = await dialogs.PickSaveFileAsync("Export", suggestedName, ("CSV", "csv"), ("JSON", "json"));
+        var path = await dialogs.PickSaveFileAsync(Strings.Console_Export, suggestedName, ("CSV", "csv"), ("JSON", "json"));
         if (path is null) return null;
         await Task.Run(() => RomManagerShared.Utils.LibraryExporter.Export(rows, path));
         return path;

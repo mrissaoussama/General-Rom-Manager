@@ -49,6 +49,9 @@ public sealed class GameTdbCoversPlugin : IPlugin
 
     private HttpClient? _http;
 
+    /// <summary>Pause before each request to GameTDB.</summary>
+    internal static TimeSpan RequestDelay { get; set; } = TimeSpan.FromMilliseconds(150);
+
     public Task InitializeAsync(IPluginContext context)
     {
         _http = context.CreateHttpClient();
@@ -65,22 +68,32 @@ public sealed class GameTdbCoversPlugin : IPlugin
             return;
         }
         var games = context.SelectedRoms.OfType<Game>().Take(MaxLookups).ToList();
-        var found = new List<(Rom Rom, Uri Url)>();
+        // Each cover is downloaded once (no HEAD first) and kept until the user confirms.
+        var found = new List<(Rom Rom, byte[] Cover)>();
         for (int i = 0; i < games.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            context.Progress.Report(i * 60.0 / games.Count);
+            context.Progress.Report(i * 80.0 / games.Count);
             foreach (var url in CandidateUrls(games[i], platform.Folder, platform.Extension))
             {
+                await Task.Delay(RequestDelay, cancellationToken); // be gentle with a free service
                 try
                 {
-                    using var head = await _http!.SendAsync(new HttpRequestMessage(HttpMethod.Head, url), cancellationToken);
-                    if (head.StatusCode != HttpStatusCode.OK) continue;
-                    found.Add((games[i], url));
+                    using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                    using var response = await _http!.SendAsync(request, cancellationToken);
+                    if (response.StatusCode == HttpStatusCode.TooManyRequests)
+                    {
+                        context.Logger.LogWarning("GameTDB asks to slow down; stopping the lookup");
+                        i = games.Count;
+                        break;
+                    }
+                    if (response.StatusCode != HttpStatusCode.OK) continue;
+                    found.Add((games[i], await response.Content.ReadAsByteArrayAsync(cancellationToken)));
                     break;
                 }
-                catch (HttpRequestException ex)
+                catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !cancellationToken.IsCancellationRequested))
                 {
+                    // A timeout or network error costs this game only.
                     context.Logger.LogWarning("GameTDB: {Url}: {Message}", url, ex.Message);
                     break;
                 }
@@ -98,15 +111,15 @@ public sealed class GameTdbCoversPlugin : IPlugin
         for (int i = 0; i < found.Count; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            context.Progress.Report(60 + i * 40.0 / found.Count);
+            context.Progress.Report(80 + i * 20.0 / found.Count);
             try
             {
-                var bytes = await _http!.GetByteArrayAsync(found[i].Url, cancellationToken);
-                await context.UpdateMetadataAsync(found[i].Rom, new RomMetadata { CoverImage = bytes }, cancellationToken);
+                await context.UpdateMetadataAsync(found[i].Rom, new RomMetadata { CoverImage = found[i].Cover }, cancellationToken);
             }
-            catch (HttpRequestException ex)
+            catch (ArgumentException ex)
             {
-                context.Logger.LogWarning("GameTDB: {Url}: {Message}", found[i].Url, ex.Message);
+                // Not an image the library accepts: skip this one, keep the others.
+                context.Logger.LogWarning("GameTDB: cannot save the cover of {TitleId}: {Message}", found[i].Rom.TitleID, ex.Message);
             }
         }
         context.Progress.Report(100);

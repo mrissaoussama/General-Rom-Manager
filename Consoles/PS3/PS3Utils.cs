@@ -37,7 +37,7 @@ public static class PS3Utils
         }
         else if (Path.GetExtension(filePath).Contains("sfo"))
         {
-            using FileStream fileStream = new(filePath, FileMode.Open, FileAccess.Read);
+            using FileStream fileStream = RomManagerShared.Utils.FileUtils.OpenRead(filePath);
             using MemoryStream memoryStream = new();
             fileStream.CopyTo(memoryStream);
 
