@@ -39,10 +39,10 @@ public class WiiUUtils
         return rom;
     }
 
-    // meta.xml suffix -> language for longname_xx / publisher_xx.
+    // meta.xml suffix -> language for longname_xx / publisher_xx; English first, so a game with an English name is named by it.
     private static readonly (string Suffix, Language Language)[] MetaLanguages =
     [
-        ("ja", Language.Japanese), ("en", Language.English), ("fr", Language.French), ("de", Language.German),
+        ("en", Language.English), ("ja", Language.Japanese), ("fr", Language.French), ("de", Language.German),
         ("it", Language.Italian), ("es", Language.Spanish), ("zhs", Language.SimplifiedChinese), ("ko", Language.Korean),
         ("nl", Language.Dutch), ("pt", Language.Portuguese), ("ru", Language.Russian), ("zht", Language.TraditionalChinese),
     ];

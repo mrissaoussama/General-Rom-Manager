@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using RomManagerShared.Base;
 using RomManagerShared.Configuration;
 using RomManagerShared.Interfaces;
+using RomManagerShared.Utils.Disc;
 
 namespace RomManagerShared.Utils.Dat;
 
@@ -61,41 +62,11 @@ public abstract class DiscDatTitleInfoProvider<T> : ITitleInfoProvider<T>, IHasD
     }
 
     /// <summary>First <c>FILE "name" BINARY</c> entry of a cue sheet.</summary>
-    public static string? FirstCueFile(IEnumerable<string> lines)
-    {
-        foreach (var raw in lines)
-        {
-            var line = raw.Trim();
-            if (!line.StartsWith("FILE ", StringComparison.OrdinalIgnoreCase)) continue;
-            var rest = line[5..].Trim();
-            if (rest.StartsWith('"'))
-            {
-                var end = rest.IndexOf('"', 1);
-                return end > 1 ? rest[1..end] : null;
-            }
-            return rest.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
-        }
-        return null;
-    }
+    public static string? FirstCueFile(IEnumerable<string> lines) => CueSheet.FirstFile(lines);
 
     /// <summary>Track 1 file of a GDI: "&lt;track&gt; &lt;lba&gt; &lt;type&gt; &lt;sector size&gt; &lt;file&gt; &lt;offset&gt;", file possibly quoted.</summary>
-    public static string? FirstGdiFile(IEnumerable<string> lines)
-    {
-        foreach (var raw in lines.Skip(1))
-        {
-            var line = raw.Trim();
-            if (!line.StartsWith("1 ", StringComparison.Ordinal)) continue;
-            var quote = line.IndexOf('"');
-            if (quote >= 0)
-            {
-                var end = line.IndexOf('"', quote + 1);
-                return end > quote ? line[(quote + 1)..end] : null;
-            }
-            var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            return parts.Length >= 5 ? parts[4] : null;
-        }
-        return null;
-    }
+    public static string? FirstGdiFile(IEnumerable<string> lines) =>
+        GdiSheet.Read(lines).FirstOrDefault(t => t.Number == 1)?.File;
 
     /// <summary>SHA-1 and CRC32 of the whole file in one streaming pass.</summary>
     public static async Task<(string Sha1, string Crc, long Size)> HashAsync(string path, CancellationToken ct = default)

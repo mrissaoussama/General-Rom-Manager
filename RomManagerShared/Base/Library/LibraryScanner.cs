@@ -2,6 +2,7 @@
 using RomManagerShared.Base.Database;
 using RomManagerShared.Interfaces;
 using RomManagerShared.Utils;
+using RomManagerShared.Utils.Disc;
 
 namespace RomManagerShared.Base.Library;
 
@@ -10,11 +11,27 @@ public sealed record ScanProgress(int Processed, int Total, int Parsed, string? 
 /// <summary>A file with a ROM extension that parsed to nothing, and why.</summary>
 public sealed record UnrecognizedFile(string Path, string Reason);
 
-/// <summary>Incremental scan: unchanged files come from the cache, the rest are parsed and stored.</summary>
-public sealed class LibraryScanner(AppDbContext db)
+/// <summary>
+/// Incremental scan: unchanged files come from the cache, the rest are parsed and stored. Each row records the drive
+/// it is on (<see cref="LibraryFile.VolumeId"/>); rows of a drive that is not plugged in are kept (ADR 0004).
+/// </summary>
+/// <param name="volumes">Finds the drive of a folder; <see cref="Volumes.Resolver"/> when not given.</param>
+public sealed class LibraryScanner(AppDbContext db, IVolumeResolver? volumes = null)
 {
     /// <summary>Bump when parser output changes so cached entries get re-parsed.</summary>
-    public const int ScanVersion = 18;
+    public const int ScanVersion = 28;
+
+    /// <summary>
+    /// Why a file another program holds open (a copy or move still writing it) is not stored: it is parsed again on the
+    /// next scan.
+    /// </summary>
+    public const string InUseReason = "In use by another program (a copy in progress?): scanned again next time";
+
+    /// <summary>
+    /// The stored error of a file whose header is another console's (a PS4 pkg where the Vita looks): kept in the
+    /// cache so it is not read again, never listed as not recognised.
+    /// </summary>
+    public const string OtherConsoleFile = "Another console's file";
     private const int SaveBatchSize = 25;
 
     /// <summary>Files from the last <see cref="ScanAsync{T}"/> that matched an extension but produced no roms.</summary>
@@ -23,12 +40,22 @@ public sealed class LibraryScanner(AppDbContext db)
     public async Task<List<Rom>> LoadCachedAsync(string console, CancellationToken ct = default)
     {
         var files = await db.LibraryFiles.AsNoTracking()
-            .Where(f => f.Console == console)
-            .Select(f => f.RomsJson)
+            .Where(f => f.Console == console && !f.Detached)
+            .Select(f => new { f.Path, f.RomsJson })
             .ToListAsync(ct);
-        var roms = files.SelectMany(RomSnapshot.Deserialize).ToList();
+        var roms = new List<Rom>();
+        // A row that no longer reads is skipped here; the next scan re-parses its file.
+        foreach (var file in files)
+            if (TryRead(file.Path, file.RomsJson, out var read)) roms.AddRange(read);
         await new MetadataOverrideStore(db).ApplyAsync(console, roms, ct);
         return roms;
+    }
+
+    private static bool TryRead(string path, string json, out List<Rom> roms)
+    {
+        if (RomSnapshot.TryDeserialize(json, out roms, out var error)) return true;
+        AppLog.Warn($"[Library] Cached entry for '{path}' could not be read ({error}); the file will be parsed again.");
+        return false;
     }
 
     public Task<List<Rom>> ScanAsync<T>(ConsoleManager<T> manager, string console, string root,
@@ -45,18 +72,74 @@ public sealed class LibraryScanner(AppDbContext db)
         bool fullRescan, IProgress<ScanProgress>? progress, CancellationToken ct, Func<string, ScanOptions> optionsFor)
         where T : GamingConsole
     {
-        var extensions = manager.RomParserExecutor.GetSupportedExtensions();
+        // DATs added or changed since the last scan are seen now (the DAT folder is not re-listed per rom).
+        Utils.Dat.DatIndex.Invalidate();
+        // Playlists are listed in the same walk: they are not parsed, they group the discs they list.
+        var parserExtensions = manager.RomParserExecutor.GetSupportedExtensions();
+        // Archives (.zip/.7z/.rar) are listed too; only those holding a file this console reads are kept (Claims).
+        var extensions = parserExtensions.Append(M3uPlaylist.Extension.TrimStart('.')).Concat(RomArchive.Extensions).ToHashSet();
         var fingerprint = manager.TitleInfoProviderManager?.DataFingerprint ?? "";
         var present = roots.Where(Directory.Exists).Select(r => (Root: r, Options: optionsFor(r))).ToList();
+        var resolver = volumes ?? Volumes.Resolver;
+        var catalog = new VolumeCatalog(db, resolver);
+        // The drive of each reachable folder, longest folder first (a folder can be a mount point inside another).
+        var rootVolumes = new List<(string Prefix, VolumeInfo Volume)>();
+        foreach (var root in present.Select(p => p.Root))
+        {
+            if (await Task.Run(() => resolver.Resolve(root), ct) is not { } volume) continue;
+            rootVolumes.Add((Volumes.WithSeparator(Path.GetFullPath(root)), volume));
+            await catalog.RecordAsync(volume, ct);
+        }
+        rootVolumes.Sort((a, b) => b.Prefix.Length.CompareTo(a.Prefix.Length));
+        VolumeInfo? VolumeOf(string path)
+        {
+            foreach (var (prefix, volume) in rootVolumes)
+                if (path.StartsWith(prefix, FileUtils.PathComparison)) return volume;
+            return null;
+        }
+        void Track(LibraryFile entry)
+        {
+            if (db.Entry(entry).State == EntityState.Detached) db.LibraryFiles.Attach(entry);
+        }
+        // Records where the file is on its drive and brings a detached row back; false when nothing changed.
+        bool Locate(LibraryFile entry, string path)
+        {
+            var volume = VolumeOf(path);
+            var id = volume?.Id ?? entry.VolumeId;
+            var relative = volume is null ? entry.VolumePath : Path.GetRelativePath(volume.MountPath, path);
+            if (!entry.Detached && entry.VolumeId == id && entry.VolumePath == relative) return false;
+            Track(entry);
+            entry.VolumeId = id;
+            entry.VolumePath = relative;
+            entry.Detached = false;
+            return true;
+        }
+
         var parallelism = present.Count == 0 ? ScanOptions.DefaultParallelism : present.Min(p => p.Options.MaxParallelism);
-        var files = await Task.Run(() => present
-            .SelectMany(p => FileUtils.GetFilesInDirectoryWithExtensions(p.Root, extensions).Where(f => !p.Options.IsExcluded(p.Root, f)))
-            .Distinct(FileUtils.PathComparer)
+        // The listing's size and date are reused to spot unchanged files (no second stat per file).
+        var listed = await Task.Run(() => present
+            .SelectMany(p => FileUtils.GetFileInfosWithExtensions(p.Root, extensions, p.Options.MaxParallelism,
+                    manager.RomParserExecutor.SubfoldersToList, ct)
+                .Where(f => !p.Options.IsExcluded(p.Root, f.FullName)))
+            .DistinctBy(f => f.FullName, FileUtils.PathComparer)
             .ToList(), ct);
-        // Keyed the way the OS compares paths: on Linux, a.nsp and A.nsp are two files.
+        // Parsers that take files without an extension claim only some of them (Xbox 360 packages by name and place).
+        listed = listed.Where(f => M3uPlaylist.IsPlaylist(f.FullName) || manager.RomParserExecutor.Claims(f.FullName)).ToList();
+        // A console whose parsers read .m3u themselves keeps them as rom files.
+        var parsesPlaylists = parserExtensions.Contains(M3uPlaylist.Extension.TrimStart('.'));
+        var playlists = parsesPlaylists ? [] : listed.Where(f => M3uPlaylist.IsPlaylist(f.FullName)).Select(f => f.FullName).ToList();
+        var infos = parsesPlaylists ? listed : listed.Where(f => !M3uPlaylist.IsPlaylist(f.FullName)).ToList();
+        var files = infos.ConvertAll(f => f.FullName);
+        // Keyed the way the OS compares paths: on Linux, a.nsp and A.nsp are two files. Rows are read untracked
+        // (most are unchanged); the ones that change are attached when they do.
         var cached = new Dictionary<string, LibraryFile>(FileUtils.PathComparer);
-        foreach (var f in await db.LibraryFiles.Where(f => f.Console == console).ToListAsync(ct))
+        // Rows this context already tracks (an earlier scan with the same scanner) are used as they are.
+        var tracked = db.LibraryFiles.Local.Where(e => e.Id != 0).ToDictionary(e => e.Id);
+        foreach (var row in await db.LibraryFiles.AsNoTracking().Where(f => f.Console == console).ToListAsync(ct))
+        {
+            var f = tracked.GetValueOrDefault(row.Id) ?? row;
             if (!cached.TryAdd(f.Path, f)) db.LibraryFiles.Remove(f); // a duplicate row from an older build
+        }
 
 
         // Per-file slots keep results in enumeration order.
@@ -67,10 +150,12 @@ public sealed class LibraryScanner(AppDbContext db)
         for (int i = 0; i < files.Count; i++)
         {
             cached.TryGetValue(files[i], out var entry);
-            if (!fullRescan && entry is not null && IsUnchanged(entry, files[i], fingerprint))
+            if (!fullRescan && entry is not null && IsUnchanged(entry, infos[i], fingerprint)
+                && TryRead(files[i], entry.RomsJson, out var roms))
             {
-                slots[i] = RomSnapshot.Deserialize(entry.RomsJson);
+                slots[i] = roms;
                 errors[i] = entry.Error;
+                Locate(entry, files[i]);
             }
             else
                 pending.Add(i);
@@ -94,10 +179,19 @@ public sealed class LibraryScanner(AppDbContext db)
                 progress?.Report(new ScanProgress(processed, files.Count, parsed, path));
                 continue;
             }
+            // Being written (a copy or move in progress): nothing is stored, the next scan reads it whole.
+            if (parse.Roms.Count == 0 && FileUtils.IsInUse(path))
+            {
+                slots[i] = cached.TryGetValue(path, out var held) && TryRead(path, held.RomsJson, out var heldRoms) ? heldRoms : [];
+                errors[i] = InUseReason;
+                progress?.Report(new ScanProgress(processed, files.Count, parsed, path));
+                continue;
+            }
             var roms = await manager.EnrichAsync(parse.Roms, ct);
+            MarkSplit(roms, path);
             FillSizes(roms, info.Length);
             slots[i] = roms;
-            errors[i] = roms.Count == 0 ? parse.UnidentifiedReason : null;
+            errors[i] = roms.Count == 0 ? parse.OtherConsole ? OtherConsoleFile : parse.UnidentifiedReason : null;
 
             if (!cached.TryGetValue(path, out var entry))
             {
@@ -105,6 +199,9 @@ public sealed class LibraryScanner(AppDbContext db)
                 db.LibraryFiles.Add(entry);
                 cached[path] = entry;
             }
+            else
+                Track(entry);
+            Locate(entry, path);
             entry.Size = info.Length;
             entry.LastWriteUtc = info.LastWriteTimeUtc;
             entry.ScanVersion = ScanVersion;
@@ -124,17 +221,64 @@ public sealed class LibraryScanner(AppDbContext db)
         var offline = roots.Where(r => !Directory.Exists(r))
             .Select(r => Path.TrimEndingDirectorySeparator(Path.GetFullPath(r)) + Path.DirectorySeparatorChar).ToList();
         bool UnderOffline(string path) => offline.Any(o => path.StartsWith(o, FileUtils.PathComparison));
-        foreach (var kept in cached.Values.Where(f => !seen.Contains(f.Path) && UnderOffline(f.Path)))
+        var missing = new List<LibraryFile>();
+        foreach (var row in cached.Values.Where(f => !seen.Contains(f.Path)))
         {
-            seen.Add(kept.Path);
-            result.AddRange(RomSnapshot.Deserialize(kept.RomsJson));
+            if (!UnderOffline(row.Path))
+            {
+                missing.Add(row);
+                continue;
+            }
+            seen.Add(row.Path);
+            if (row.Detached)
+            {
+                Track(row);
+                row.Detached = false;
+            }
+            if (TryRead(row.Path, row.RomsJson, out var keptRoms)) result.AddRange(keptRoms);
         }
-        Unrecognized = [.. files.Select((f, i) => (f, i)).Where(x => slots[x.i].Count == 0 && seen.Contains(x.f))
+        Unrecognized = [.. files.Select((f, i) => (f, i)).Where(x => slots[x.i].Count == 0 && seen.Contains(x.f) && errors[x.i] != OtherConsoleFile)
             .Select(x => new UnrecognizedFile(x.f, errors[x.i] ?? "No parser recognised the file"))];
-        db.LibraryFiles.RemoveRange(cached.Values.Where(f => !seen.Contains(f.Path)));
+
+        // A file that is not there any more is only deleted when its own drive was looked at: a folder on the drive
+        // was scanned, or the drive is plugged in (its folder was removed from the library). A row of a drive that is
+        // not plugged in (or that another drive replaced at the same letter) stays in the drive catalog, detached.
+        HashSet<string>? mounted = null;
+        if (missing.Any(r => r.VolumeId is not null && VolumeOf(r.Path) is null))
+            mounted = [.. await Task.Run(() => resolver.MountedVolumes().Select(v => v.Id), ct), .. rootVolumes.Select(r => r.Volume.Id)];
+        foreach (var row in missing)
+        {
+            var here = VolumeOf(row.Path);
+            var checkedDrive = row.VolumeId is null
+                || (here is not null ? row.VolumeId == here.Id : mounted!.Contains(row.VolumeId));
+            if (checkedDrive)
+                db.LibraryFiles.Remove(row);
+            else if (!row.Detached)
+            {
+                Track(row);
+                row.Detached = true;
+            }
+        }
         await db.SaveChangesAsync(ct);
         await new MetadataOverrideStore(db).ApplyAsync(console, result, ct);
+        if (playlists.Count > 0) await Task.Run(() => M3uPlaylist.Assign(result, playlists), ct);
         return result;
+    }
+
+    // A split game (Game.iso.0 + parts) is as big as all its parts; one in a folder (Game.nsp/00) is that folder.
+    private static void MarkSplit(List<Rom> roms, string path)
+    {
+        if (SplitFile.PartIndex(path) != 0 || roms.Count == 0) return;
+        var folder = SplitFile.IsFolderPart(path);
+        if (!folder && !SplitFile.HasMoreParts(path)) return;
+        long size;
+        try { size = SplitFile.TotalLength(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
+        foreach (var rom in roms)
+        {
+            if (folder) rom.IsFolderFormat = true;
+            rom.Size = size;
+        }
     }
 
     // Size on disk for roms the parser gave none: the file, or the whole game folder for folder formats.
@@ -215,7 +359,7 @@ public sealed class LibraryScanner(AppDbContext db)
         {
             foreach (var entry in await db.LibraryFiles.Where(f => f.Path == byFile.Key).ToListAsync(ct))
             {
-                var cachedRoms = RomSnapshot.Deserialize(entry.RomsJson);
+                if (!TryRead(entry.Path, entry.RomsJson, out var cachedRoms)) continue;
                 bool changed = false;
                 foreach (var rom in byFile)
                 {
@@ -232,9 +376,8 @@ public sealed class LibraryScanner(AppDbContext db)
         return updated;
     }
 
-    private static bool IsUnchanged(LibraryFile entry, string path, string fingerprint)
+    private static bool IsUnchanged(LibraryFile entry, FileInfo info, string fingerprint)
     {
-        var info = new FileInfo(path);
         return info.Exists
             && entry.ScanVersion == ScanVersion
             && (entry.DataFingerprint ?? "") == fingerprint

@@ -7,8 +7,12 @@ using RomManagerShared.Xbox360.Configuration;
 using System.ComponentModel;
 namespace RomManagerShared.OriginalXbox.Parsers;
 
-public class OriginalXboxISORomParser : IRomParser<OriginalXboxConsole>
+public class OriginalXboxISORomParser : IRomParser<OriginalXboxConsole>, IContentSniffer
 {
+    /// <summary>An Xbox game image (extracted, or a full XGD1 dump): not any .iso.</summary>
+    public bool CanParse(string path, ReadOnlySpan<byte> header) =>
+        FileMagic.XboxDiscKind(path) is FileMagic.XboxDisc.Extracted or FileMagic.XboxDisc.Xgd1;
+
     public OriginalXboxISORomParser()
     {
         Extensions = ["iso"];
@@ -22,9 +26,9 @@ public class OriginalXboxISORomParser : IRomParser<OriginalXboxConsole>
         {
             IsoDetailsArgs args = new(path, FileUtils.GetTempDirectory(), Xbox360Configuration.GetXexToolPath());
             DoWorkEventArgs workargs = new(args);
-            IsoDetails isoDetails = new();
+            using IsoDetails isoDetails = new();
             results = isoDetails.IsoDetails_DoWork(workargs);
-            if (results is null)
+            if (results is null || results.ConsolePlatform != IsoDetailsPlatform.Xbox)
                 return Task.FromResult(list);
             OriginalXboxGame OriginalXboxrom = new();
             OriginalXboxrom.AddTitleName(results.Name.RemoveTrailingNullTerminators());

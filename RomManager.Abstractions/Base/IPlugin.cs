@@ -13,6 +13,11 @@ namespace RomManagerShared.Base;
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
 public sealed class PluginAttribute : Attribute
 {
+    /// <summary>
+    /// The plugin's id: names its data folder, settings and approval, so it must be unique (a plugin whose name is
+    /// already loaded is refused) and equal to <see cref="IPlugin.PluginName"/>. Up to 64 ASCII letters, digits,
+    /// spaces, dots, dashes and underscores, starting with a letter or digit.
+    /// </summary>
     public string Name { get; }
     public string Version { get; }
     public string? Description { get; init; }
@@ -30,21 +35,42 @@ public sealed class PluginAttribute : Attribute
     }
 }
 
-/// <summary>The plugin contract version this build of RomManager loads.</summary>
+/// <summary>
+/// The plugin contract version this build of RomManager loads: <see cref="Version"/>.<see cref="Minor"/>. A plugin
+/// loads when it was built for the same major version and a minor version no newer than the app's.
+/// </summary>
 public static class PluginApi
 {
+    /// <summary>Major version: changes that break plugins built for an older one.</summary>
     public const int Version = 1;
+
+    /// <summary>
+    /// Minor version: additions that keep older plugins working. 1: <see cref="PluginApiVersionAttribute.Minor"/>;
+    /// the context passed to <see cref="IPlugin.InitializeAsync"/> is only valid during the call.
+    /// </summary>
+    public const int Minor = 1;
 }
 
 /// <summary>
-/// Declares which <see cref="PluginApi.Version"/> a plugin assembly was built against:
-/// <c>[assembly: PluginApiVersion(PluginApi.Version)]</c>. Assemblies without it, or built for
-/// another version, are not loaded.
+/// Declares which <see cref="PluginApi"/> version a plugin assembly was built against:
+/// <c>[assembly: PluginApiVersion(PluginApi.Version, PluginApi.Minor)]</c> (the one-argument form means minor 0).
+/// Assemblies without it, built for another major version or a newer minor version, are not loaded.
 /// </summary>
 [AttributeUsage(AttributeTargets.Assembly)]
-public sealed class PluginApiVersionAttribute(int version) : Attribute
+public sealed class PluginApiVersionAttribute : Attribute
 {
-    public int Version { get; } = version;
+    public PluginApiVersionAttribute(int version) : this(version, 0) { }
+
+    public PluginApiVersionAttribute(int version, int minor)
+    {
+        Version = version;
+        Minor = minor;
+    }
+
+    /// <summary>Major version.</summary>
+    public int Version { get; }
+
+    public int Minor { get; }
 }
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -100,7 +126,11 @@ public sealed class PluginOption
 /// </summary>
 public interface IPluginContext
 {
-    /// <summary>DI services scoped to this plugin's lifetime.</summary>
+    /// <summary>
+    /// The few app services plugins may use: logging always, database services with
+    /// <see cref="PluginPermission.Database"/>, <c>IHttpClientFactory</c> with <see cref="PluginPermission.Network"/>.
+    /// Anything else (the service provider itself, scope factories, the plugin manager) resolves to null.
+    /// </summary>
     IServiceProvider Services { get; }
 
     /// <summary>Logger pre-scoped with the plugin name as the category.</summary>
@@ -292,7 +322,11 @@ public interface IPlugin : IAsyncDisposable
     IReadOnlyList<PluginOption> Options { get; }
 
     // ── Lifecycle ──────────────────────────────────────────────────────────
-    /// <summary>Called once after the plugin assembly is loaded.</summary>
+    /// <summary>
+    /// Called once after the plugin assembly is loaded. The context is only valid during this call: keep what it
+    /// gave you (an <see cref="HttpClient"/>, settings), not the context itself. When this throws, the plugin is
+    /// disposed and not loaded.
+    /// </summary>
     Task InitializeAsync(IPluginContext context);
 
     /// <summary>

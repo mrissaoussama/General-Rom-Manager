@@ -1,0 +1,580 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Common_Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="ChooseConsole_Add" xml:space="preserve"><value>Add</value></data>
+  <data name="ChooseConsole_Console" xml:space="preserve"><value>Console</value></data>
+  <data name="Common_0N0ROMs" xml:space="preserve"><value>{0:N0} ROMs</value></data>
+  <data name="Common_Browse" xml:space="preserve"><value>Browse…</value></data>
+  <data name="Common_Columns" xml:space="preserve"><value>Columns</value></data>
+  <data name="Common_Consoles" xml:space="preserve"><value>Consoles</value></data>
+  <data name="Common_Duplicates" xml:space="preserve"><value>Duplicates</value></data>
+  <data name="Common_FilesWithTheSameTitleIDTypeAndVersionAsAnotherFi" xml:space="preserve"><value>Files with the same title ID, type and version as another file</value></data>
+  <data name="Common_General" xml:space="preserve"><value>General</value></data>
+  <data name="Common_MissingUpdates" xml:space="preserve"><value>Missing updates</value></data>
+  <data name="Common_Online" xml:space="preserve"><value>Online</value></data>
+  <data name="Common_OpenSettings" xml:space="preserve"><value>Open Settings…</value></data>
+  <data name="Common_ROMFolders" xml:space="preserve"><value>ROM folders</value></data>
+  <data name="Common_Refresh" xml:space="preserve"><value>Refresh</value></data>
+  <data name="Common_Updates" xml:space="preserve"><value>Updates</value></data>
+  <data name="Console_0N0Shown" xml:space="preserve"><value>{0:N0} shown</value></data>
+  <data name="Console_Cards" xml:space="preserve"><value>Cards</value></data>
+  <data name="Console_ChooseTheFolderThatHoldsYourROMsInSettingsThenSc" xml:space="preserve"><value>Choose the folder that holds your ROMs in Settings, then scan it.</value></data>
+  <data name="Console_ClearFilters" xml:space="preserve"><value>Clear filters</value></data>
+  <data name="Console_Cover" xml:space="preserve"><value>Cover</value></data>
+  <data name="Console_Duplicates" xml:space="preserve"><value>Duplicates…</value></data>
+  <data name="Console_Export" xml:space="preserve"><value>Export…</value></data>
+  <data name="Console_FilterCtrlF" xml:space="preserve"><value>Filter (Ctrl+F)</value></data>
+  <data name="Console_ForFoldersThatAreGoneForGoodNoFilesAreTouched" xml:space="preserve"><value>For folders that are gone for good; no files are touched</value></data>
+  <data name="Console_Format" xml:space="preserve"><value>Format</value></data>
+  <data name="Console_FullRescan" xml:space="preserve"><value>Full rescan</value></data>
+  <data name="Console_Group" xml:space="preserve"><value>Group</value></data>
+  <data name="Console_GroupUpdatesAndDLCUnderTheirGame" xml:space="preserve"><value>Group updates and DLC under their game</value></data>
+  <data name="Console_KeepOneFileOfEachRomStoredMoreThanOnceAndMoveThe" xml:space="preserve"><value>Keep one file of each rom stored more than once and move the other copies</value></data>
+  <data name="Console_Language" xml:space="preserve"><value>Language</value></data>
+  <data name="Console_ListDLCTheTitleDatabaseKnowsForYourGamesThatTheL" xml:space="preserve"><value>List DLC the title database knows for your games that the library lacks</value></data>
+  <data name="Console_ListGamesWithANewerUpdateThanTheOneInTheLibrary" xml:space="preserve"><value>List games with a newer update than the one in the library</value></data>
+  <data name="Console_MissingDLC" xml:space="preserve"><value>Missing DLC</value></data>
+  <data name="Console_No0ROMsYet" xml:space="preserve"><value>No {0} ROMs yet</value></data>
+  <data name="Console_OneGameOneROMKeepTheBestVersionOfEachGameByRegio" xml:space="preserve"><value>One game, one ROM: keep the best version of each game by region priority and move the others</value></data>
+  <data name="Console_ROMsWithNoTitleOrOnlyTheirFileNameAsTitle" xml:space="preserve"><value>ROMs with no title or only their file name as title</value></data>
+  <data name="Console_ReReadEveryFileIgnoringTheCache" xml:space="preserve"><value>Re-read every file, ignoring the cache</value></data>
+  <data name="Console_Region" xml:space="preserve"><value>Region</value></data>
+  <data name="Console_RemoveFolder" xml:space="preserve"><value>Remove folder…</value></data>
+  <data name="Console_SaveTheRowsShownAfterFiltersAsCSVOrJSON" xml:space="preserve"><value>Save the rows shown (after filters) as CSV or JSON</value></data>
+  <data name="Console_Scan" xml:space="preserve"><value>Scan</value></data>
+  <data name="Console_ScanForNewOrChangedFiles" xml:space="preserve"><value>Scan for new or changed files</value></data>
+  <data name="Console_ScanNow" xml:space="preserve"><value>Scan now</value></data>
+  <data name="Console_SelectAROMToSeeDetails" xml:space="preserve"><value>Select a ROM to see details.</value></data>
+  <data name="Console_ShowCoversInsteadOfTheTable" xml:space="preserve"><value>Show covers instead of the table</value></data>
+  <data name="Console_Type" xml:space="preserve"><value>Type</value></data>
+  <data name="Console_UnnamedOnly" xml:space="preserve"><value>Unnamed only</value></data>
+  <data name="Console_Verify" xml:space="preserve"><value>Verify</value></data>
+  <data name="Console_WhichDumpsMatchYourDATsExactlyAndWhichDoNot" xml:space="preserve"><value>Which dumps match your DATs exactly, and which do not</value></data>
+  <data name="Dashboard_0N0DuplicateFileS" xml:space="preserve"><value>{0:N0} duplicate file(s)</value></data>
+  <data name="Dashboard_DATFiles" xml:space="preserve"><value>DAT files</value></data>
+  <data name="Dashboard_DLC" xml:space="preserve"><value>DLC</value></data>
+  <data name="Dashboard_FilesWithAROMExtensionThatNoParserCouldRead" xml:space="preserve"><value>Files with a ROM extension that no parser could read</value></data>
+  <data name="Dashboard_FolderOffline" xml:space="preserve"><value>Folder offline</value></data>
+  <data name="Dashboard_Games" xml:space="preserve"><value>Games</value></data>
+  <data name="Dashboard_GamesWithANewerUpdateThanTheNewestOneInTheLibrar" xml:space="preserve"><value>Games with a newer update than the newest one in the library (consoles with a version database)</value></data>
+  <data name="Dashboard_HaveMissReport" xml:space="preserve"><value>Have/miss report…</value></data>
+  <data name="Dashboard_Library" xml:space="preserve"><value>Library</value></data>
+  <data name="Dashboard_MissingRequirements" xml:space="preserve"><value>Missing requirements</value></data>
+  <data name="Dashboard_NoROMFoldersConfiguredYet" xml:space="preserve"><value>No ROM folders configured yet.</value></data>
+  <data name="Dashboard_NotRecognised" xml:space="preserve"><value>Not recognised</value></data>
+  <data name="Dashboard_OnDisk" xml:space="preserve"><value>On disk</value></data>
+  <data name="Dashboard_OpenFolder" xml:space="preserve"><value>Open folder</value></data>
+  <data name="Dashboard_OpenLog" xml:space="preserve"><value>Open log</value></data>
+  <data name="Dashboard_ROMs" xml:space="preserve"><value>ROMs</value></data>
+  <data name="Dashboard_ScanErrorsAndUnrecognisedFilesAreWrittenToTheLog" xml:space="preserve"><value>Scan errors and unrecognised files are written to the log.</value></data>
+  <data name="Dashboard_WhichGamesOfEachDATSetAreInTheLibrary" xml:space="preserve"><value>Which games of each DAT set are in the library</value></data>
+  <data name="Dashboard_WithoutAName" xml:space="preserve"><value>Without a name</value></data>
+  <data name="Main_WindowTitle" xml:space="preserve"><value>RomManager</value></data>
+  <data name="Main_CancelAll" xml:space="preserve"><value>Cancel all</value></data>
+  <data name="Main_CheckForAppUpdates" xml:space="preserve"><value>Check for _app updates…</value></data>
+  <data name="Main_ClearCompleted" xml:space="preserve"><value>Clear completed</value></data>
+  <data name="Main_ClearFinished" xml:space="preserve"><value>Clear finished</value></data>
+  <data name="Main_CompactRows" xml:space="preserve"><value>_Compact rows</value></data>
+  <data name="Main_Copy" xml:space="preserve"><value>Copy</value></data>
+  <data name="Main_Dark" xml:space="preserve"><value>_Dark</value></data>
+  <data name="Main_Dashboard" xml:space="preserve"><value>Dashboard</value></data>
+  <data name="Main_Dashboard2" xml:space="preserve"><value>_Dashboard</value></data>
+  <data name="Main_DownloadMissingDatabases" xml:space="preserve"><value>_Download missing databases</value></data>
+  <data name="Main_Downloads" xml:space="preserve"><value>Downloads</value></data>
+  <data name="Main_EXit" xml:space="preserve"><value>E_xit</value></data>
+  <data name="Main_ExportLibrary" xml:space="preserve"><value>_Export library…</value></data>
+  <data name="Main_File" xml:space="preserve"><value>_File</value></data>
+  <data name="Main_FullRescanOfAllConsoles" xml:space="preserve"><value>_Full rescan of all consoles</value></data>
+  <data name="Main_Help" xml:space="preserve"><value>_Help</value></data>
+  <data name="Main_Library" xml:space="preserve"><value>_Library</value></data>
+  <data name="Main_Light" xml:space="preserve"><value>_Light</value></data>
+  <data name="Main_Log" xml:space="preserve"><value>Log</value></data>
+  <data name="Main_Log2" xml:space="preserve"><value>_Log</value></data>
+  <data name="Main_NoOperationsQueued" xml:space="preserve"><value>No operations queued.</value></data>
+  <data name="Main_OpenFile" xml:space="preserve"><value>Open file</value></data>
+  <data name="Main_Operations" xml:space="preserve"><value>Operations</value></data>
+  <data name="Main_PauseAll" xml:space="preserve"><value>Pause all</value></data>
+  <data name="Main_Reload" xml:space="preserve"><value>Reload</value></data>
+  <data name="Main_ResumeAll" xml:space="preserve"><value>Resume all</value></data>
+  <data name="Main_ScanAll" xml:space="preserve"><value>_Scan all</value></data>
+  <data name="Main_Settings" xml:space="preserve"><value>_Settings…</value></data>
+  <data name="Main_System" xml:space="preserve"><value>_System</value></data>
+  <data name="Main_Theme" xml:space="preserve"><value>_Theme</value></data>
+  <data name="Main_Undo" xml:space="preserve"><value>Undo</value></data>
+  <data name="Main_View" xml:space="preserve"><value>_View</value></data>
+  <data name="Onboarding_0ConsoleFolderSChosenClickFinishRomManagerScansT" xml:space="preserve"><value>{0} console folder(s) chosen. Click Finish: RomManager scans them now and watches them for changes.</value></data>
+  <data name="Onboarding_AllSet" xml:space="preserve"><value>All set</value></data>
+  <data name="Onboarding_Back" xml:space="preserve"><value>Back</value></data>
+  <data name="Onboarding_ChooseAFolderForEachConsoleYouHaveLeaveTheOthers" xml:space="preserve"><value>Choose a folder for each console you have; leave the others empty.</value></data>
+  <data name="Onboarding_DownloadBoxArtForTheCoverViewLibretroThumbnails" xml:space="preserve"><value>Download box art for the cover view (libretro-thumbnails)</value></data>
+  <data name="Onboarding_Finish" xml:space="preserve"><value>Finish</value></data>
+  <data name="Onboarding_FolderWithROMs" xml:space="preserve"><value>Folder with ROMs</value></data>
+  <data name="Onboarding_Next" xml:space="preserve"><value>Next</value></data>
+  <data name="Onboarding_NextPickTheFolderThatHoldsEachConsoleSROMsYouCan" xml:space="preserve"><value>Next, pick the folder that holds each console's ROMs. You can change everything later in Settings.</value></data>
+  <data name="Onboarding_OtherOnlineFeaturesTitleDatabasesUpdateChecksAsk" xml:space="preserve"><value>Other online features (title databases, update checks) ask first. Settings → Online lists them all.</value></data>
+  <data name="Onboarding_RomManagerReadsYourROMFilesToFindEachGameSTitleV" xml:space="preserve"><value>RomManager reads your ROM files to find each game's title, version, region and icon, and helps you rename, move, de-duplicate and convert them.</value></data>
+  <data name="Onboarding_Theme" xml:space="preserve"><value>Theme</value></data>
+  <data name="Onboarding_WelcomeToRomManager" xml:space="preserve"><value>Welcome to RomManager</value></data>
+  <data name="Properties_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="Rename_Rename" xml:space="preserve"><value>Rename</value></data>
+  <data name="Rename_Template" xml:space="preserve"><value>Template</value></data>
+  <data name="Rename_FolderTemplate" xml:space="preserve"><value>Title folder template</value></data>
+  <data name="Rename_FolderTemplateHint" xml:space="preserve"><value>Names the folder that holds a game with its updates and DLC (also when only the update or DLC are there). {TitleName} is the game's name, {Version} the latest update's, {NoGame} says "No Game" when the base game is missing. The title ID is always kept in the name.</value></data>
+  <data name="RomDetails_BaseGame0" xml:space="preserve"><value>Base game: {0}</value></data>
+  <data name="RomDetails_Description" xml:space="preserve"><value>Description</value></data>
+  <data name="RomDetails_Hashes" xml:space="preserve"><value>Hashes</value></data>
+  <data name="Settings_1G1RRegionPriority" xml:space="preserve"><value>1G1R region priority</value></data>
+  <data name="Settings_Add" xml:space="preserve"><value>Add…</value></data>
+  <data name="Settings_Appearance" xml:space="preserve"><value>Appearance</value></data>
+  <data name="Settings_Arguments" xml:space="preserve"><value>Arguments</value></data>
+  <data name="Settings_AskAgainBeforeLoadingThisPluginItStaysLoadedUnti" xml:space="preserve"><value>Ask again before loading this plugin (it stays loaded until restart)</value></data>
+  <data name="Settings_Auto" xml:space="preserve"><value>auto</value></data>
+  <data name="Settings_CatchesChangesTheFolderWatchersMissDrivesPlugged" xml:space="preserve"><value>Catches changes the folder watchers miss (drives plugged in later, edits from other machines).</value></data>
+  <data name="Settings_CheckGitHubForANewerRomManagerOnStartupInstalled" xml:space="preserve"><value>Check GitHub for a newer RomManager on startup (installed copies)</value></data>
+  <data name="Settings_ColourTheme" xml:space="preserve"><value>Colour theme</value></data>
+  <data name="Settings_ColumnsShownOnEachConsolePage" xml:space="preserve"><value>Columns shown on each console page.</value></data>
+  <data name="Settings_CompactModeSmallerRowHeight" xml:space="preserve"><value>Compact mode (smaller row height)</value></data>
+  <data name="Settings_ConfigJsonDefault" xml:space="preserve"><value>config.json default</value></data>
+  <data name="Settings_ConversionTools" xml:space="preserve"><value>Conversion tools</value></data>
+  <data name="Settings_DATFolder0" xml:space="preserve"><value>DAT folder: {0}</value></data>
+  <data name="Settings_Database" xml:space="preserve"><value>Database</value></data>
+  <data name="Settings_DatabaseFolder" xml:space="preserve"><value>Database folder</value></data>
+  <data name="Settings_DownloadBoxArtLibretroThumbnailsTitleDatabases" xml:space="preserve"><value>Download box art (libretro-thumbnails, title databases)</value></data>
+  <data name="Settings_DownloadMissingTitleDatabasesOnStartupTitledbWik" xml:space="preserve"><value>Download missing title databases on startup (titledb, WikiBrew)</value></data>
+  <data name="Settings_DownloadTitleDatabases" xml:space="preserve"><value>Download title databases</value></data>
+  <data name="Settings_DownloadsAndDATs" xml:space="preserve"><value>Downloads and DATs</value></data>
+  <data name="Settings_Emulators" xml:space="preserve"><value>Emulators</value></data>
+  <data name="Settings_EverythingRomManagerFetchesFromTheInternetScanni" xml:space="preserve"><value>Everything RomManager fetches from the internet. Scanning itself never goes online.</value></data>
+  <data name="Settings_FileOrganiser" xml:space="preserve"><value>File organiser</value></data>
+  <data name="Settings_FilesReadAtOnceEmptyAutomatic1OnNetworkDrivesOth" xml:space="preserve"><value>Files read at once (empty: automatic, 1 on network drives, otherwise 4) and folders to skip, separated by ';'. A name (Backups) skips that folder anywhere; a path (Updates/old) is relative to the ROM folder.</value></data>
+  <data name="Settings_FoldersToSkip" xml:space="preserve"><value>Folders to skip</value></data>
+  <data name="Settings_HashDiscImagesForRedumpDATMatchingSlowOnTheFirst" xml:space="preserve"><value>Hash disc images for Redump DAT matching (slow on the first scan; results are cached)</value></data>
+  <data name="Settings_ImportPluginZip" xml:space="preserve"><value>Import plugin (.zip)…</value></data>
+  <data name="Settings_MoreFoldersSeparatedBy" xml:space="preserve"><value>More folders, separated by ';'</value></data>
+  <data name="Settings_NoConsolesYetAddROMFoldersOnTheGeneralTabFirst" xml:space="preserve"><value>No consoles yet: add ROM folders on the General tab first.</value></data>
+  <data name="Settings_NoPluginsLoadedImportAZipOrPutAPluginFolderInThe" xml:space="preserve"><value>No plugins loaded. Import a .zip, or put a plugin folder in the plugins folder and reload.</value></data>
+  <data name="Settings_Off" xml:space="preserve"><value>off</value></data>
+  <data name="Settings_OpenDATFolder" xml:space="preserve"><value>Open DAT folder</value></data>
+  <data name="Settings_OpenPluginsFolder" xml:space="preserve"><value>Open plugins folder</value></data>
+  <data name="Settings_OptionsOfTheInstalledConsoleModules" xml:space="preserve"><value>Options of the installed console modules.</value></data>
+  <data name="Settings_Plugins" xml:space="preserve"><value>Plugins</value></data>
+  <data name="Settings_Program" xml:space="preserve"><value>Program</value></data>
+  <data name="Settings_ProgramsYouInstallYourselfForConvertInTheRomMenu" xml:space="preserve"><value>Programs you install yourself for "Convert" in the rom menu. Empty: the Tools folder.</value></data>
+  <data name="Settings_ReloadPlugins" xml:space="preserve"><value>Reload plugins</value></data>
+  <data name="Settings_RenameTemplate" xml:space="preserve"><value>Rename template</value></data>
+  <data name="Settings_FolderRenameTemplate" xml:space="preserve"><value>Title folder template</value></data>
+  <data name="Settings_RescanEveryHours" xml:space="preserve"><value>Rescan every (hours)</value></data>
+  <data name="Settings_RescanIntervalInHours" xml:space="preserve"><value>Rescan interval in hours</value></data>
+  <data name="Settings_ResetToDefaults" xml:space="preserve"><value>Reset to defaults</value></data>
+  <data name="Settings_RevokeApproval" xml:space="preserve"><value>Revoke approval</value></data>
+  <data name="Settings_Save" xml:space="preserve"><value>Save</value></data>
+  <data name="Settings_Scanning" xml:space="preserve"><value>Scanning</value></data>
+  <data name="Settings_ShowDATFilesPerConsole" xml:space="preserve"><value>Show DAT files per console</value></data>
+  <data name="Settings_TheFolderWithEachConsoleSROMsMoreFoldersSeparate" xml:space="preserve"><value>The folder with each console's ROMs. More folders (separated by ';') are scanned with it as one library.</value></data>
+  <data name="Settings_USAWorldEuropeJapan" xml:space="preserve"><value>USA, World, Europe, Japan</value></data>
+  <data name="Settings_UsedByLaunchInEmulatorArgumentsRomFullPathDirIts" xml:space="preserve"><value>Used by "Launch in emulator". Arguments: {rom} full path, {dir} its folder, {name} file name.</value></data>
+  <data name="ConsoleView_Convert" xml:space="preserve"><value>Convert</value></data>
+  <data name="ConsoleView_KeepsTheOriginalWritesNextToIt" xml:space="preserve"><value>Keeps the original; writes .{0} next to it</value></data>
+  <data name="ConsoleView_NoROMSelected" xml:space="preserve"><value>No ROM selected</value></data>
+  <data name="Console_1G1REveryGameHasASingleVersion" xml:space="preserve"><value>1G1R: every game has a single version</value></data>
+  <data name="Console_ActionFailed" xml:space="preserve"><value>Action failed: {0}</value></data>
+  <data name="Console_AllGamesAreUpToDate" xml:space="preserve"><value>All games are up to date</value></data>
+  <data name="Console_Allow" xml:space="preserve"><value>Allow</value></data>
+  <data name="Console_CheckingForMissingDLC" xml:space="preserve"><value>Checking for missing DLC...</value></data>
+  <data name="Console_CheckingForMissingUpdates" xml:space="preserve"><value>Checking for missing updates...</value></data>
+  <data name="Console_Close" xml:space="preserve"><value>Close</value></data>
+  <data name="Console_CouldNotStartTheEmulator" xml:space="preserve"><value>Could not start the emulator: {0}</value></data>
+  <data name="Console_DLCMissing" xml:space="preserve"><value>{0} DLC missing</value></data>
+  <data name="Console_Delete" xml:space="preserve"><value>Delete</value></data>
+  <data name="Console_DeleteFailed" xml:space="preserve"><value>Delete failed: {0}</value></data>
+  <data name="Console_DeletePermanently" xml:space="preserve"><value>Delete permanently?</value></data>
+  <data name="Console_DeletePermanently2" xml:space="preserve"><value>Delete permanently</value></data>
+  <data name="Console_Download" xml:space="preserve"><value>Download</value></data>
+  <data name="Console_DownloadingVersionDatabase" xml:space="preserve"><value>Downloading version database...</value></data>
+  <data name="Console_Duplicates2" xml:space="preserve"><value>Duplicates</value></data>
+  <data name="Console_Error" xml:space="preserve"><value>Error: {0}</value></data>
+  <data name="Console_ExportFailed" xml:space="preserve"><value>Export failed: {0}</value></data>
+  <data name="Console_ExportedRowsTo" xml:space="preserve"><value>Exported {0:N0} rows to {1}</value></data>
+  <data name="Console_FileSCouldNotBeMovedToTheTrashDeleteThemPermanen" xml:space="preserve"><value>{0} file(s) could not be moved to the trash ({1}). Delete them permanently? This cannot be undone.</value></data>
+  <data name="Console_FileSKept" xml:space="preserve"><value>{0} file(s) kept</value></data>
+  <data name="Console_FileSNotRecognised" xml:space="preserve"><value>{0} file(s) not recognised</value></data>
+  <data name="Console_FileSWillBeMovedTo" xml:space="preserve"><value>{0} file(s) will be moved to {1}.</value></data>
+  <data name="Console_FolderNotReachableItsRomsAreShownFromTheLastScan" xml:space="preserve"><value>Folder not reachable: {0}. Its roms are shown from the last scan.</value></data>
+  <data name="Console_FolderROMsAreNotDeletedFromHereRemoveTheFolderIn" xml:space="preserve"><value>Folder ROMs are not deleted from here; remove the folder in your file manager.</value></data>
+  <data name="Console_FoldersNotReachableTheirRomsAreShownFromTheLastS" xml:space="preserve"><value>{0} folders not reachable ({1}). Their roms are shown from the last scan.</value></data>
+  <data name="Console_GameSHaveNewerUpdates" xml:space="preserve"><value>{0} game(s) have newer updates</value></data>
+  <data name="Console_GameSHaveSeveralVersionsRegionPriorityOthersCoun" xml:space="preserve"><value>{0} game(s) have several versions. Region priority: {1}. {2} file(s) will move.</value></data>
+  <data name="Console_LoadedROMs" xml:space="preserve"><value>Loaded {0} ROMs</value></data>
+  <data name="Console_LoadedROMsFileSNotRecognised" xml:space="preserve"><value>Loaded {0} ROMs · {1} file(s) not recognised</value></data>
+  <data name="Console_LoadingLibrary" xml:space="preserve"><value>Loading library...</value></data>
+  <data name="Console_MissingDLC2" xml:space="preserve"><value>Missing DLC</value></data>
+  <data name="Console_MissingDLCCheckFailed" xml:space="preserve"><value>Missing DLC check failed: {0}</value></data>
+  <data name="Console_MissingUpdateCheckFailed" xml:space="preserve"><value>Missing update check failed: {0}</value></data>
+  <data name="Console_MissingUpdates" xml:space="preserve"><value>Missing updates</value></data>
+  <data name="Console_Move" xml:space="preserve"><value>Move</value></data>
+  <data name="Console_MoveCopies" xml:space="preserve"><value>Move copies…</value></data>
+  <data name="Console_MoveFileSTo" xml:space="preserve"><value>Move {0} file(s) ({1}) to {2}:</value></data>
+  <data name="Console_MoveFileToTheRecycleBinTrash" xml:space="preserve"><value>Move {0} file(s) to the Recycle Bin / Trash?{1}</value></data>
+  <data name="Console_MoveOthers" xml:space="preserve"><value>Move others…</value></data>
+  <data name="Console_MoveTheDuplicateCopiesTo" xml:space="preserve"><value>Move the duplicate copies to</value></data>
+  <data name="Console_MoveTheOtherVersionsTo" xml:space="preserve"><value>Move the other versions to</value></data>
+  <data name="Console_MoveToFolder" xml:space="preserve"><value>Move to folder…</value></data>
+  <data name="Console_MoveToTrash" xml:space="preserve"><value>Move to trash</value></data>
+  <data name="Console_MoveUnrecognisedFiles" xml:space="preserve"><value>Move unrecognised files</value></data>
+  <data name="Console_MoveUnrecognisedFilesTo" xml:space="preserve"><value>Move unrecognised files to</value></data>
+  <data name="Console_MovedFailed" xml:space="preserve"><value>Moved {0}, {1} failed: {2}</value></data>
+  <data name="Console_MovedFileSTo" xml:space="preserve"><value>Moved {0} file(s) to {1}</value></data>
+  <data name="Console_MovedFileToTheTrash" xml:space="preserve"><value>Moved {0} file(s) to the trash</value></data>
+  <data name="Console_NoDATForThisConsoleAddNoIntroOrRedumpDATsToTheDA" xml:space="preserve"><value>No DAT for this console: add No-Intro or Redump DATs to the DAT folder, then scan.</value></data>
+  <data name="Console_NoDuplicateFiles" xml:space="preserve"><value>No duplicate files</value></data>
+  <data name="Console_NoEmulatorSetForAddOneInSettingsEmulators" xml:space="preserve"><value>No emulator set for {0}; add one in Settings → Emulators.</value></data>
+  <data name="Console_NoMissingDLCFound" xml:space="preserve"><value>No missing DLC found</value></data>
+  <data name="Console_NotRecognised" xml:space="preserve"><value>Not recognised</value></data>
+  <data name="Console_NotScannedYet" xml:space="preserve"><value>Not scanned yet</value></data>
+  <data name="Console_NothingToMoveFilesAreAlreadyThere" xml:space="preserve"><value>Nothing to move: files are already there.</value></data>
+  <data name="Console_OfDumpSMatchADATEntryExactlyTheseDoNotABadOrModi" xml:space="preserve"><value>{0:N0} of {1:N0} dump(s) match a DAT entry exactly. These {2:N0} do not (a bad or modified dump, a hack or translation, a format the DAT does not list, or disc images when hashing is off):</value></data>
+  <data name="Console_ROMPathNotConfiguredOrNotFoundFor" xml:space="preserve"><value>ROM path not configured or not found for {0}</value></data>
+  <data name="Console_ROMsCachedROMFolderNotFound" xml:space="preserve"><value>{0} ROMs (cached) — ROM folder not found</value></data>
+  <data name="Console_ROMsCheckingForChanges" xml:space="preserve"><value>{0} ROMs — checking for changes...</value></data>
+  <data name="Console_RemoveFolders" xml:space="preserve"><value>Remove folders</value></data>
+  <data name="Console_RomSAreStoredMoreThanOnceSameTitleIDTypeAndVersi" xml:space="preserve"><value>{0} rom(s) are stored more than once (same title ID, type and version). The copy to keep is a DAT-verified dump if there is one, else the largest file. The {1} other cop(ies) can be moved to a folder.</value></data>
+  <data name="Console_ScanCancelled" xml:space="preserve"><value>Scan cancelled</value></data>
+  <data name="Console_Scanned" xml:space="preserve"><value>Scanned {0:g}</value></data>
+  <data name="Console_ScannedAt" xml:space="preserve"><value>Scanned at {0:t}</value></data>
+  <data name="Console_Scanning" xml:space="preserve"><value>Scanning...</value></data>
+  <data name="Console_Scanning2" xml:space="preserve"><value>Scanning {0}/{1}: {2}</value></data>
+  <data name="Console_SelectTargetDirectory" xml:space="preserve"><value>Select target directory</value></data>
+  <data name="Console_StopUsingForTheirRomsLeaveTheLibraryOnTheNextSca" xml:space="preserve"><value>Stop using {0} for {1}? Their roms leave the library on the next scan; no files are touched.</value></data>
+  <data name="Console_TheseFilesHaveAMatchingExtensionButNoParserCould" xml:space="preserve"><value>These files have a matching extension but no parser could read them (wrong console, corrupt, encrypted or missing keys). The reason is what the parsers logged. You can move them out of the ROM folder so they stop showing up here.</value></data>
+  <data name="Console_Verify2" xml:space="preserve"><value>Verify</value></data>
+  <data name="Console_VersionDatabaseDownloadFailedSeeLog" xml:space="preserve"><value>Version database download failed (see log)</value></data>
+  <data name="Dashboard_DATHaveMiss" xml:space="preserve"><value>DAT have/miss</value></data>
+  <data name="Dialogs_AddROMFolder" xml:space="preserve"><value>Add ROM folder</value></data>
+  <data name="Dialogs_Properties" xml:space="preserve"><value>Properties — {0}</value></data>
+  <data name="Dialogs_Rename" xml:space="preserve"><value>Rename</value></data>
+  <data name="Dialogs_RenameROMs" xml:space="preserve"><value>Rename {0} ROMs</value></data>
+  <data name="DownloadManager_KBS" xml:space="preserve"><value>{0:F0} KB/s</value></data>
+  <data name="DownloadManager_MBS" xml:space="preserve"><value>{0:F1} MB/s</value></data>
+  <data name="Library_ROMsInConsoles" xml:space="preserve"><value>{0:N0} ROMs in {1} consoles</value></data>
+  <data name="Main_AddFolder" xml:space="preserve"><value>Add folder</value></data>
+  <data name="Main_AllDatabaseFilesArePresent" xml:space="preserve"><value>All database files are present.</value></data>
+  <data name="Main_AlreadyUsesAddAsAnotherFolder" xml:space="preserve"><value>{0} already uses {1}. Add {2} as another folder?</value></data>
+  <data name="Main_CannotRead" xml:space="preserve"><value>Cannot read {0}: {1}</value></data>
+  <data name="Main_CheckingForMissingDatabaseFiles" xml:space="preserve"><value>Checking for missing database files…</value></data>
+  <data name="Main_DBCheckFailed" xml:space="preserve"><value>DB check failed: {0}</value></data>
+  <data name="Main_DownloadingRomManager" xml:space="preserve"><value>Downloading RomManager {0}…</value></data>
+  <data name="Main_DownloadingRomManager2" xml:space="preserve"><value>Downloading RomManager {0}… {1}%</value></data>
+  <data name="Main_IsAlreadyAFolder" xml:space="preserve"><value>{0} is already a {1} folder</value></data>
+  <data name="Main_QueuedMissingDatabaseDownloadS" xml:space="preserve"><value>Queued {0} missing database download(s).</value></data>
+  <data name="Main_Ready" xml:space="preserve"><value>Ready</value></data>
+  <data name="Main_RomManagerIsAvailableDownloadItAndRestartNow" xml:space="preserve"><value>RomManager {0} is available. Download it and restart now?</value></data>
+  <data name="Main_RomManagerIsUpToDate" xml:space="preserve"><value>RomManager is up to date</value></data>
+  <data name="Main_Update" xml:space="preserve"><value>Update</value></data>
+  <data name="Main_UpdateAvailable" xml:space="preserve"><value>Update available</value></data>
+  <data name="Main_UpdateCheckFailed" xml:space="preserve"><value>Update check failed: {0}</value></data>
+  <data name="Main_UpdatesAreAvailableForInstalledCopiesOnlyThisOne" xml:space="preserve"><value>Updates are available for installed copies only (this one runs from a folder).</value></data>
+  <data name="Onboarding_SelectROMFolder" xml:space="preserve"><value>Select {0} ROM folder</value></data>
+  <data name="Onboarding_StepOf" xml:space="preserve"><value>Step {0} of {1}</value></data>
+  <data name="Onboarding_WelcomeToRomManager2" xml:space="preserve"><value>Welcome to RomManager</value></data>
+  <data name="Rom_Unknown" xml:space="preserve"><value>Unknown</value></data>
+  <data name="Settings_AddAROMFolder" xml:space="preserve"><value>Add a {0} ROM folder</value></data>
+  <data name="Settings_AllPresent" xml:space="preserve"><value>All present</value></data>
+  <data name="Settings_CheckFailedSeeLog" xml:space="preserve"><value>Check failed (see log)</value></data>
+  <data name="Settings_Checking" xml:space="preserve"><value>Checking…</value></data>
+  <data name="Settings_EmulatorFor" xml:space="preserve"><value>Emulator for {0}</value></data>
+  <data name="Settings_Exe" xml:space="preserve"><value>exe</value></data>
+  <data name="Settings_Found" xml:space="preserve"><value>Found</value></data>
+  <data name="Settings_ImportFailed" xml:space="preserve"><value>Import failed: {0}</value></data>
+  <data name="Settings_Imported" xml:space="preserve"><value>Imported {0}</value></data>
+  <data name="Settings_LoadingDATs" xml:space="preserve"><value>Loading DATs...</value></data>
+  <data name="Settings_NoConsoleFoldersConfigured" xml:space="preserve"><value>No console folders configured.</value></data>
+  <data name="Settings_NotFound" xml:space="preserve"><value>Not found</value></data>
+  <data name="Settings_PluginSLoaded" xml:space="preserve"><value>{0} plugin(s) loaded</value></data>
+  <data name="Settings_PluginZip" xml:space="preserve"><value>Plugin zip</value></data>
+  <data name="Settings_Programs" xml:space="preserve"><value>Programs</value></data>
+  <data name="Settings_QueuedDownloadS" xml:space="preserve"><value>Queued {0} download(s)</value></data>
+  <data name="Settings_ReloadFailed" xml:space="preserve"><value>Reload failed: {0}</value></data>
+  <data name="Settings_SelectDatabaseDirectory" xml:space="preserve"><value>Select database directory</value></data>
+  <data name="Settings_SelectPluginZIP" xml:space="preserve"><value>Select plugin ZIP</value></data>
+  <data name="Settings_Settings" xml:space="preserve"><value>Settings</value></data>
+  <data name="Settings_Zip" xml:space="preserve"><value>zip</value></data>
+  <data name="App_Allow" xml:space="preserve"><value>Allow</value></data>
+  <data name="App_Empty" xml:space="preserve"><value>(empty)</value></data>
+  <data name="App_File" xml:space="preserve"><value>File: {0}</value></data>
+  <data name="App_None" xml:space="preserve"><value>none</value></data>
+  <data name="App_PluginsRunWithYourUserAccountSAccessOnlyAllowPlu" xml:space="preserve"><value>Plugins run with your user account's access. Only allow plugins you trust.</value></data>
+  <data name="ConsoleView_CopyFileName" xml:space="preserve"><value>Copy file name</value></data>
+  <data name="ConsoleView_CopyTitle" xml:space="preserve"><value>Copy title</value></data>
+  <data name="ConsoleView_CopyTitleID" xml:space="preserve"><value>Copy title ID</value></data>
+  <data name="ConsoleView_Delete" xml:space="preserve"><value>Delete</value></data>
+  <data name="ConsoleView_LaunchInEmulator" xml:space="preserve"><value>Launch in emulator</value></data>
+  <data name="ConsoleView_MoveTo" xml:space="preserve"><value>Move to…</value></data>
+  <data name="ConsoleView_OpenWithDefaultApp" xml:space="preserve"><value>Open with default app</value></data>
+  <data name="ConsoleView_Properties" xml:space="preserve"><value>Properties…</value></data>
+  <data name="ConsoleView_Rename" xml:space="preserve"><value>Rename…</value></data>
+  <data name="ConsoleView_ShowInFolder" xml:space="preserve"><value>Show in folder</value></data>
+  <data name="Console_DLCListedInTheTitleDatabaseForGamesInTheLibraryA" xml:space="preserve"><value>{0} DLC listed in the title database for games in the library are not in the library.</value></data>
+  <data name="Console_EveryGameInTheLibraryHasItsLatestUpdate" xml:space="preserve"><value>Every game in the library has its latest update.</value></data>
+  <data name="Console_FolderROMSInTheSelectionAreSkipped" xml:space="preserve"><value> {0} folder ROM(s) in the selection are skipped.</value></data>
+  <data name="Console_GameSHaveANewerUpdateThanTheNewestOneInTheLibrar" xml:space="preserve"><value>{0} game(s) have a newer update than the newest one in the library (installed → latest).</value></data>
+  <data name="Console_Keep" xml:space="preserve"><value>{0}: keep {1}</value></data>
+  <data name="Console_MissingSomeFeaturesMayBeUnavailableCheckSettings" xml:space="preserve"><value>Missing: {0}. Some features may be unavailable; check Settings.</value></data>
+  <data name="Console_Move2" xml:space="preserve"><value>    move {0}</value></data>
+  <data name="Console_NothingToDelete" xml:space="preserve"><value>Nothing to delete</value></data>
+  <data name="Console_Remove" xml:space="preserve"><value>Remove</value></data>
+  <data name="Console_TheTitleDatabaseListsNoDLCForYourGamesThatTheLib" xml:space="preserve"><value>The title database lists no DLC for your games that the library lacks (or the title database is not downloaded).</value></data>
+  <data name="Dashboard_CannotReadDATFolder" xml:space="preserve"><value>Cannot read DAT folder: {0}</value></data>
+  <data name="Dashboard_GamesAreCountedAsPresentWhenAFileSHashMatchesThe" xml:space="preserve"><value>Games are counted as present when a file's hash matches the DAT (verified). Missing games are listed under each console.</value></data>
+  <data name="Dashboard_NoConsoleHasDATFilesYetAddNoIntroOrRedumpDATsToT" xml:space="preserve"><value>No console has DAT files yet. Add No-Intro (or Redump) DATs to the DAT folder and scan.</value></data>
+  <data name="Dashboard_NoDATFilesAddNoIntroDATsToNameCartridgeROMsByHas" xml:space="preserve"><value>No DAT files. Add No-Intro DATs to name cartridge ROMs by hash; the next scan applies them.</value></data>
+  <data name="Dashboard_OfMissing" xml:space="preserve"><value>{0}: {1:N0} of {2:N0} ({3:0.#}%), {4:N0} missing</value></data>
+  <data name="Dialogs_FirstShown" xml:space="preserve"><value> (first {0} shown)</value></data>
+  <data name="Dialogs_InvalidTemplate" xml:space="preserve"><value>Invalid template: {0}</value></data>
+  <data name="Dialogs_OfFileSChange" xml:space="preserve"><value>{0} of {1} file(s) change</value></data>
+  <data name="Dialogs_Unchanged" xml:space="preserve"><value>{0}   (unchanged)</value></data>
+  <data name="App_DatabaseResetTitle" xml:space="preserve"><value>Library database</value></data>
+  <data name="App_DatabaseReset" xml:space="preserve"><value>The library database could not be opened, so a new one was created. Your ROM files are not affected: the next scan reads them again.
+
+The old database was kept as
+{0}</value></data>
+  <data name="App_DatabaseUnavailable" xml:space="preserve"><value>The library database
+{0}
+cannot be opened or created: {1}
+
+Scans will not be saved until this is fixed (check that the folder is writable).</value></data>
+  <data name="Operations_PartlyDone" xml:space="preserve"><value>Partly done</value></data>
+  <data name="Settings_PluginsNotLoaded" xml:space="preserve"><value>Not loaded</value></data>
+  <data name="Console_Hashes" xml:space="preserve"><value>Hashes</value></data>
+  <data name="Console_HashedFiles" xml:space="preserve"><value>{0} of {1} file(s) hashed. The values are kept with the library until the file changes.</value></data>
+  <data name="ConsoleView_CalculateHashes" xml:space="preserve"><value>Calculate hashes</value></data>
+  <data name="Settings_Enabled" xml:space="preserve"><value>Enabled</value></data>
+  <data name="Settings_Disabled" xml:space="preserve"><value>Disabled</value></data>
+  <data name="Common_Copy" xml:space="preserve"><value>Copy</value></data>
+  <data name="Settings_BuiltIn" xml:space="preserve"><value>built in</value></data>
+  <data name="Settings_Author" xml:space="preserve"><value>Author: {0}</value></data>
+  <data name="Console_ToolChangedTitle" xml:space="preserve"><value>Program changed</value></data>
+  <data name="Console_ToolChanged" xml:space="preserve"><value>{0} at
+{1}
+is not the program that ran before (its contents changed). This is expected after you update it; otherwise something replaced it.
+
+Run it anyway? It will be trusted from now on.</value></data>
+  <data name="Console_RunAnyway" xml:space="preserve"><value>Run anyway</value></data>
+  <data name="Dialogs_NotRenamed" xml:space="preserve"><value>{0}   (not renamed: {1})</value></data>
+  <data name="Main_LooksLikeMatchingFileS" xml:space="preserve"><value>Looks like {0} ({1} matching file(s)).</value></data>
+  <data name="Main_NoKnownROMFilesFoundPickTheConsoleManually" xml:space="preserve"><value>No known ROM files found. Pick the console manually.</value></data>
+  <data name="Settings_Consoles" xml:space="preserve"><value>Consoles: {0}</value></data>
+  <data name="Settings_DATSetSGames" xml:space="preserve"><value>{0}: {1} DAT set(s), {2:N0} games</value></data>
+  <data name="Settings_Permissions" xml:space="preserve"><value>Permissions: {0}</value></data>
+  <data name="Property_TitleID" xml:space="preserve"><value>Title ID</value></data>
+  <data name="Property_Title" xml:space="preserve"><value>Title</value></data>
+  <data name="Property_Type" xml:space="preserve"><value>Type</value></data>
+  <data name="Property_RomType" xml:space="preserve"><value>Type</value></data>
+  <data name="Property_Region" xml:space="preserve"><value>Region</value></data>
+  <data name="Property_Version" xml:space="preserve"><value>Version</value></data>
+  <data name="Property_FilePath" xml:space="preserve"><value>File path</value></data>
+  <data name="Property_FileName" xml:space="preserve"><value>File name</value></data>
+  <data name="Property_Size" xml:space="preserve"><value>Size</value></data>
+  <data name="Property_ReleaseDate" xml:space="preserve"><value>Release date</value></data>
+  <data name="Property_Publisher" xml:space="preserve"><value>Publisher</value></data>
+  <data name="Property_Developer" xml:space="preserve"><value>Developer</value></data>
+  <data name="Property_Languages" xml:space="preserve"><value>Languages</value></data>
+  <data name="Property_Genres" xml:space="preserve"><value>Genres</value></data>
+  <data name="Property_Players" xml:space="preserve"><value>Players</value></data>
+  <data name="Property_ProductCode" xml:space="preserve"><value>Product code</value></data>
+  <data name="Property_Description" xml:space="preserve"><value>Description</value></data>
+  <data name="Property_AltTitles" xml:space="preserve"><value>Alternative titles</value></data>
+  <data name="Property_MinFirmware" xml:space="preserve"><value>Minimum firmware</value></data>
+  <data name="Property_Rating" xml:space="preserve"><value>Rating</value></data>
+  <data name="Property_Hashes" xml:space="preserve"><value>Hashes</value></data>
+  <data name="Property_IsDemo" xml:space="preserve"><value>Demo</value></data>
+  <data name="Property_Console" xml:space="preserve"><value>Console</value></data>
+  <data name="Property_Format" xml:space="preserve"><value>Format</value></data>
+  <data name="Value_All" xml:space="preserve"><value>All</value></data>
+  <data name="Value_Game" xml:space="preserve"><value>Game</value></data>
+  <data name="Value_Update" xml:space="preserve"><value>Update</value></data>
+  <data name="Value_DLC" xml:space="preserve"><value>DLC</value></data>
+  <data name="Value_Homebrew" xml:space="preserve"><value>Homebrew</value></data>
+  <data name="Value_HasUpdate" xml:space="preserve"><value>Has update</value></data>
+  <data name="Value_NoUpdate" xml:space="preserve"><value>No update</value></data>
+  <data name="Theme_System" xml:space="preserve"><value>Default (system)</value></data>
+  <data name="Theme_Light" xml:space="preserve"><value>Light</value></data>
+  <data name="Theme_Dark" xml:space="preserve"><value>Dark</value></data>
+  <data name="Common_OK" xml:space="preserve"><value>OK</value></data>
+  <data name="Settings_NotSet" xml:space="preserve"><value>Not set</value></data>
+  <data name="Dialogs_UnknownPlaceholders" xml:space="preserve"><value>Unknown placeholder(s): {0}. Pick one from the lists below.</value></data>
+  <data name="RomDetails_Updates" xml:space="preserve"><value>Updates</value></data>
+  <data name="RomDetails_Dlc" xml:space="preserve"><value>DLC</value></data>
+  <data name="RomDetails_RomHacks" xml:space="preserve"><value>ROM hacks</value></data>
+  <data name="RomDetails_BaseGame" xml:space="preserve"><value>Base game</value></data>
+  <data name="RomDetails_Copy" xml:space="preserve"><value>Copy</value></data>
+  <data name="RomDetails_CopyTip" xml:space="preserve"><value>Copy to the clipboard</value></data>
+  <data name="RomDetails_OpenTip" xml:space="preserve"><value>Show this rom in the list</value></data>
+  <data name="Console_EmulatorTitle" xml:space="preserve"><value>Emulator</value></data>
+  <data name="Console_NoEmulatorChoose" xml:space="preserve"><value>No emulator is set for {0}. Choose its program now? It is saved in Settings → Emulators, where the arguments can be changed.</value></data>
+  <data name="Console_ChooseEmulator" xml:space="preserve"><value>Choose…</value></data>
+  <data name="Console_StartedEmulator" xml:space="preserve"><value>Started {0} with {1}</value></data>
+  <data name="Settings_LibraryFolders" xml:space="preserve"><value>Library folders</value></data>
+  <data name="Settings_LibraryFoldersHint" xml:space="preserve"><value>Folders the app organises: each console gets a sub-folder named after it (for example Nintendo 3DS), scanned automatically. File → Add to library moves or copies ROMs into them.</value></data>
+  <data name="Settings_ChooseLibraryFolder" xml:space="preserve"><value>Choose a library folder</value></data>
+  <data name="Settings_AddLibraryFolder" xml:space="preserve"><value>Add library folder…</value></data>
+  <data name="Settings_CreateConsoleFolders" xml:space="preserve"><value>Create console folders</value></data>
+  <data name="Import_PickFolderTip" xml:space="preserve"><value>One or more folders. A folder that is one game stays whole; one that mixes consoles is looked into, folder by folder.</value></data>
+  <data name="Import_Drives" xml:space="preserve"><value>Drives…</value></data>
+  <data name="Import_DrivesHint" xml:space="preserve"><value>Whole drives and devices: everything on the ticked ones is looked at (system folders are skipped).</value></data>
+  <data name="Import_UseDrives" xml:space="preserve"><value>Use the ticked drives</value></data>
+  <data name="Import_DriveLabel" xml:space="preserve"><value>{0} ({1}) {2} free</value></data>
+  <data name="Import_DriveNetwork" xml:space="preserve"><value>network</value></data>
+  <data name="Import_DriveRemovable" xml:space="preserve"><value>removable</value></data>
+  <data name="Import_RemoveEmptiedFolders" xml:space="preserve"><value>Remove folders left empty</value></data>
+  <data name="Import_RemoveEmptiedFoldersTip" xml:space="preserve"><value>After the move, folders that no longer hold any file are deleted, up to the picked ones. Drive roots and library folders stay; Undo brings them back.</value></data>
+  <data name="Import_RenameAdded" xml:space="preserve"><value>Rename with my templates</value></data>
+  <data name="Import_RenameAddedTip" xml:space="preserve"><value>Once added, the games are renamed with the rename templates saved last (Rename), so they are named like the rest of the library.</value></data>
+  <data name="Import_HideSkipped" xml:space="preserve"><value>Hide skipped</value></data>
+  <data name="Import_SelectAll" xml:space="preserve"><value>Select all</value></data>
+  <data name="Import_ColumnItem" xml:space="preserve"><value>Item</value></data>
+  <data name="Import_ColumnConsole" xml:space="preserve"><value>Console</value></data>
+  <data name="Import_ColumnOutcome" xml:space="preserve"><value>Goes to</value></data>
+  <data name="Import_Files" xml:space="preserve"><value>{0} file(s)</value></data>
+  <data name="Import_SourceFound" xml:space="preserve"><value>{0} of {1} to add</value></data>
+  <data name="Import_Searching" xml:space="preserve"><value>Searching {0} places at once: {1} item(s) so far…</value></data>
+  <data name="Import_Clear" xml:space="preserve"><value>Clear</value></data>
+  <data name="Import_RemoveSource" xml:space="preserve"><value>Stop and remove</value></data>
+  <data name="Import_AddMoreHint" xml:space="preserve"><value>Add more folders, drives or files at any time: each is searched in the background, at the same time as the others.</value></data>
+  <data name="Import_SkipList" xml:space="preserve"><value>Skip list…</value></data>
+  <data name="Import_SkipListHint" xml:space="preserve"><value>Folders never looked into, one per line: a name (Program Files) skips every folder called that, a full path (D:\Backups) that folder and what is in it.</value></data>
+  <data name="Import_ApplySkipList" xml:space="preserve"><value>Use this list</value></data>
+  <data name="Import_ResetSkipList" xml:space="preserve"><value>Defaults</value></data>
+  <data name="Settings_SkipList" xml:space="preserve"><value>Skip list (Add to library)</value></data>
+  <data name="Import_LookingIn" xml:space="preserve"><value>Looking in {0}…</value></data>
+  <data name="Import_SameDrive" xml:space="preserve"><value>The library folder on each item's own drive</value></data>
+  <data name="Import_SameDriveFolders" xml:space="preserve"><value>the library folder on each item's drive</value></data>
+  <data name="Settings_ConsoleFoldersCreated" xml:space="preserve"><value>{0} folder(s) created</value></data>
+  <data name="Settings_CreateConsoleFoldersTip" xml:space="preserve"><value>Only to drop files in by hand: Add to library creates the folders it needs. Every console folder is watched and scanned, so empty ones only cost.</value></data>
+  <data name="Settings_RemoveEmptyConsoleFolders" xml:space="preserve"><value>Remove empty console folders</value></data>
+  <data name="Settings_RemovingEmptyFolders" xml:space="preserve"><value>Looking for empty console folders…</value></data>
+  <data name="Settings_EmptyFoldersRemoved" xml:space="preserve"><value>{0} empty folder(s) removed</value></data>
+  <data name="Settings_EmptyFoldersRemovedWithError" xml:space="preserve"><value>{0} empty folder(s) removed; {1}</value></data>
+  <data name="Settings_DefaultLibrarySubfolder" xml:space="preserve"><value>Console folders go in:</value></data>
+  <data name="Settings_DefaultLibrarySubfolderHint" xml:space="preserve"><value>for every library folder (e.g. U:\RomManager\PS Vita); a folder below can use its own</value></data>
+  <data name="Settings_UseDefault" xml:space="preserve"><value>Default</value></data>
+  <data name="Settings_LibraryFolderSubfolder" xml:space="preserve"><value>Console folders in:</value></data>
+  <data name="Settings_LibraryFolderNoSubfolder" xml:space="preserve"><value>(the folder itself)</value></data>
+  <data name="Settings_LibraryFolderExample" xml:space="preserve"><value>e.g. {0}</value></data>
+  <data name="Import_Title" xml:space="preserve"><value>Add to library</value></data>
+  <data name="Import_Add" xml:space="preserve"><value>Add</value></data>
+  <data name="Import_PickFolder" xml:space="preserve"><value>A folder…</value></data>
+  <data name="Import_PickFiles" xml:space="preserve"><value>Files…</value></data>
+  <data name="Import_Action" xml:space="preserve"><value>Then</value></data>
+  <data name="Import_Move" xml:space="preserve"><value>Move into the library</value></data>
+  <data name="Import_Copy" xml:space="preserve"><value>Copy into the library</value></data>
+  <data name="Import_Keep" xml:space="preserve"><value>Keep where they are</value></data>
+  <data name="Import_Into" xml:space="preserve"><value>Library folder</value></data>
+  <data name="Import_NoLibraryFolder" xml:space="preserve"><value>Choose a library folder</value></data>
+  <data name="Import_OtherFolder" xml:space="preserve"><value>Other…</value></data>
+  <data name="Import_Go" xml:space="preserve"><value>Add</value></data>
+  <data name="Import_PickSomething" xml:space="preserve"><value>Pick a folder or files to add.</value></data>
+  <data name="Settings_AllConsoles" xml:space="preserve"><value>All consoles</value></data>
+  <data name="Settings_LibraryFolderConsolesHint" xml:space="preserve"><value>Which consoles this folder holds. Files of other consoles go to a library folder that holds them (one on the same drive first).</value></data>
+  <data name="Import_Planning" xml:space="preserve"><value>Looking at the files…</value></data>
+  <data name="Import_Looking" xml:space="preserve"><value>Looking at the files: {0} of {1} ({2})…</value></data>
+  <data name="Import_ConsoleFolders" xml:space="preserve"><value>Found: {0}</value></data>
+  <data name="Import_SkippedCount" xml:space="preserve"><value>skipped: {0}</value></data>
+  <data name="Import_SummaryMove" xml:space="preserve"><value>{0} of {1} item(s) will be moved into {2}, one folder per console.</value></data>
+  <data name="Import_SummaryCopy" xml:space="preserve"><value>{0} of {1} item(s) will be copied into {2}, one folder per console.</value></data>
+  <data name="Import_SummaryKeep" xml:space="preserve"><value>{0} of {1} item(s) recognised; the folder is added to: {2}.</value></data>
+  <data name="Import_AndCompanions" xml:space="preserve"><value> (+{0} file(s))</value></data>
+  <data name="Import_Skipped" xml:space="preserve"><value>Skipped: {0}</value></data>
+  <data name="Import_StaysHere" xml:space="preserve"><value>Stays here</value></data>
+  <data name="Main_AddToLibrary" xml:space="preserve"><value>Add to library…</value></data>
+  <data name="Main_ImportQueued" xml:space="preserve"><value>Adding {0} item(s) to the library; see Operations.</value></data>
+  <data name="Main_ImportKept" xml:space="preserve"><value>Added {0} as a folder of {1}.</value></data>
+  <data name="Console_MoveToWhichFolder" xml:space="preserve"><value>Move to which of the {0} folders?</value></data>
+  <data name="Console_MoveAuto" xml:space="preserve"><value>Auto: each console's folder, on the ROM's own drive when there is one</value></data>
+  <data name="Console_MoveSameDrive" xml:space="preserve"><value>Each console's folder on the ROM's own drive (ROMs with none there stay)</value></data>
+  <data name="Console_MoveEachConsoleFolder" xml:space="preserve"><value>each console's folder</value></data>
+  <data name="Console_MoveEachConsoleFolderSameDrive" xml:space="preserve"><value>each console's folder on the same drive</value></data>
+  <data name="Console_MoveStaying" xml:space="preserve"><value>{0} ROM(s) stay where they are (already in their console's folder, or none on their drive).</value></data>
+  <data name="Console_OtherFolder" xml:space="preserve"><value>Other folder…</value></data>
+  <data name="Console_AddMoveTargetAsFolder" xml:space="preserve"><value>{0} is not one of the {1} ROM folders, so the moved ROMs would leave the library on the next scan. Add it as a ROM folder?</value></data>
+  <data name="ConsoleView_Batch" xml:space="preserve"><value>Batch</value></data>
+  <data name="ConsoleView_VerifyWithDat" xml:space="preserve"><value>Verify against DATs</value></data>
+  <data name="ConsoleView_FixFolderNames" xml:space="preserve"><value>Fix folder names</value></data>
+  <data name="Console_FixFolderNamesSummary" xml:space="preserve"><value>{0} folder(s) get the name the console looks for (title ID, DLC label); {1} cannot. Undo puts them back.</value></data>
+  <data name="Console_NoFolderNamesToFix" xml:space="preserve"><value>Every folder already has the name the console looks for.</value></data>
+  <data name="ConsoleView_GroupByGame" xml:space="preserve"><value>One folder per game</value></data>
+  <data name="ConsoleView_ExportSelection" xml:space="preserve"><value>Export selection…</value></data>
+  <data name="ConsoleView_SelectUpdatesAndDlc" xml:space="preserve"><value>Select updates and DLC ({0})</value></data>
+  <data name="Console_VerifiedSelection" xml:space="preserve"><value>{0} of {1} file(s) are good dumps listed in a DAT.</value></data>
+  <data name="Console_ColumnFile" xml:space="preserve"><value>File</value></data>
+  <data name="Console_ColumnResult" xml:space="preserve"><value>Result</value></data>
+  <data name="Console_ColumnDatEntry" xml:space="preserve"><value>DAT entry</value></data>
+  <data name="Console_GoodDump" xml:space="preserve"><value>Good dump</value></data>
+  <data name="Console_NotInDat" xml:space="preserve"><value>Not in any DAT</value></data>
+  <data name="Console_PlaylistNeedsDiscs" xml:space="preserve"><value>Select two or more disc files in one folder to create a playlist.</value></data>
+  <data name="Console_PlaylistCreating" xml:space="preserve"><value>Creating {0} for {1} disc(s).</value></data>
+  <data name="ConsoleView_CreatePlaylist" xml:space="preserve"><value>Create .m3u playlist</value></data>
+  <data name="Console_TracksNotInDat" xml:space="preserve"><value>Tracks not in the DAT game: {0}</value></data>
+  <data name="Console_NotHashed" xml:space="preserve"><value>Could not hash</value></data>
+  <data name="Console_NothingToGroup" xml:space="preserve"><value>Nothing to group: the files are already in their game's folder, or have no linked game.</value></data>
+  <data name="Console_GroupByGame" xml:space="preserve"><value>One folder per game</value></data>
+  <data name="Console_GroupByGameSummary" xml:space="preserve"><value>{0} file(s) will move into a folder named after their game (updates and DLC go with it). Undo puts them back.</value></data>
+  <data name="ConsoleView_SaveData" xml:space="preserve"><value>Save data</value></data>
+  <data name="ConsoleView_OpenSaveFolder" xml:space="preserve"><value>Open save folder</value></data>
+  <data name="ConsoleView_BackUpSaves" xml:space="preserve"><value>Back up saves</value></data>
+  <data name="ConsoleView_RestoreSaves" xml:space="preserve"><value>Restore saves…</value></data>
+  <data name="Console_NoSavesFound" xml:space="preserve"><value>No saves found for {0}. Saves are looked for next to the ROM and in the emulator's folders (set the emulator in Settings → Emulators).</value></data>
+  <data name="Console_NoSavesToBackUp" xml:space="preserve"><value>No saves found for the selected games.</value></data>
+  <data name="Console_SavesBackedUp" xml:space="preserve"><value>Backed up the saves of {0} game(s) to {1}</value></data>
+  <data name="Console_RestoreSaves" xml:space="preserve"><value>Restore saves</value></data>
+  <data name="Console_SaveBackups" xml:space="preserve"><value>Save backups</value></data>
+  <data name="Console_RestoreSavesSummary" xml:space="preserve"><value>These saves of {0} will be replaced by the backup. The current saves are backed up first.</value></data>
+  <data name="Console_Restore" xml:space="preserve"><value>Restore</value></data>
+  <data name="Console_SavesRestored" xml:space="preserve"><value>Restored the saves of {0}</value></data>
+  <data name="RomDetails_SaveData" xml:space="preserve"><value>Save data</value></data>
+  <data name="App_ErrorTitle" xml:space="preserve"><value>Something went wrong</value></data>
+  <data name="App_ErrorMessage" xml:space="preserve"><value>{0} The details are in the log.</value></data>
+  <data name="App_AllowPlugin" xml:space="preserve"><value>Allow plugin?</value></data>
+  <data name="App_PluginBy" xml:space="preserve"><value>by {0}</value></data>
+  <data name="Rom_NotAvailable" xml:space="preserve"><value>N/A</value></data>
+  <data name="Common_Yes" xml:space="preserve"><value>Yes</value></data>
+  <data name="Library_AllConsoles" xml:space="preserve"><value>All consoles</value></data>
+  <data name="Dashboard_DatFilesFound" xml:space="preserve"><value>{0} DAT file(s). Added or changed DATs are applied on the next scan.</value></data>
+  <data name="Settings_NotSetDefault" xml:space="preserve"><value>Not set (default)</value></data>
+  <data name="Settings_NoDat" xml:space="preserve"><value>{0}: no DAT</value></data>
+  <data name="Console_OneGameOneRomTitle" xml:space="preserve"><value>1G1R</value></data>
+  <data name="Console_OneGameOneRomButton" xml:space="preserve"><value>1G1R…</value></data>
+  <data name="Console_More" xml:space="preserve"><value>More</value></data>
+  <data name="Console_NoMatches" xml:space="preserve"><value>No ROMs match the filters</value></data>
+  <data name="Console_LoadFailed" xml:space="preserve"><value>The library could not be loaded</value></data>
+  <data name="Close_Title" xml:space="preserve"><value>Quit RomManager?</value></data>
+  <data name="Close_OperationsRunning" xml:space="preserve"><value>{0} operation(s) not finished.</value></data>
+  <data name="Close_ScanRunning" xml:space="preserve"><value>A scan is running.</value></data>
+  <data name="Close_DownloadsRunning" xml:space="preserve"><value>{0} download(s) running.</value></data>
+  <data name="Close_Question" xml:space="preserve"><value>Quitting now stops them part-way.</value></data>
+  <data name="Close_Wait" xml:space="preserve"><value>Wait</value></data>
+  <data name="Close_CancelAndQuit" xml:space="preserve"><value>Cancel them and quit</value></data>
+  <data name="Close_QuitAnyway" xml:space="preserve"><value>Quit anyway</value></data>
+  <data name="Close_QuitAnywayTip" xml:space="preserve"><value>Quit without cancelling: work still running stops where it is</value></data>
+  <data name="Main_UpdatePostponed" xml:space="preserve"><value>Update postponed: work is still running</value></data>
+  <data name="Download_Queued" xml:space="preserve"><value>Queued</value></data>
+  <data name="Download_Downloading" xml:space="preserve"><value>Downloading</value></data>
+  <data name="Download_Paused" xml:space="preserve"><value>Paused</value></data>
+  <data name="Download_Completed" xml:space="preserve"><value>Completed</value></data>
+  <data name="Download_Failed" xml:space="preserve"><value>Failed</value></data>
+  <data name="Download_Cancelled" xml:space="preserve"><value>Cancelled</value></data>
+  <data name="Download_Retry" xml:space="preserve"><value>Retry</value></data>
+  <data name="Download_Incomplete" xml:space="preserve"><value>Download incomplete: {0} of {1} bytes received</value></data>
+  <data name="Download_TimedOut" xml:space="preserve"><value>No data received for {0:0} seconds</value></data>
+  <data name="Operations_Pending" xml:space="preserve"><value>Waiting</value></data>
+  <data name="Operations_Running" xml:space="preserve"><value>Running</value></data>
+  <data name="Operations_Completed" xml:space="preserve"><value>Done</value></data>
+  <data name="Operations_Failed" xml:space="preserve"><value>Failed</value></data>
+  <data name="Operations_Cancelled" xml:space="preserve"><value>Cancelled</value></data>
+  <data name="Operations_Undone" xml:space="preserve"><value>Undone</value></data>
+  <data name="Settings_ImportedRestartRequired" xml:space="preserve"><value>Imported {0}. Restart RomManager to use the new version (the old one is still loaded).</value></data>
+  <data name="Settings_OpenPluginDataFolder" xml:space="preserve"><value>Open plugin data folder</value></data>
+</root>

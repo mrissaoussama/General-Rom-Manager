@@ -3,6 +3,7 @@ using CHDSharp.Models;
 using RomManagerShared.Base;
 using RomManagerShared.Interfaces;
 using RomManagerShared.Utils;
+using RomManagerShared.Utils.Disc;
 namespace RomManagerShared.Dreamcast.Parsers;
 
 /// <summary>Reads IP.BIN from the high-density data track (LBA 45000) of GDI sets and GD-ROM CHDs.</summary>
@@ -15,9 +16,9 @@ public class DreamcastDiscParser : IRomParser<DreamcastConsole>
     {
         try
         {
-            var (ip, size) = path.EndsWith(".gdi", StringComparison.OrdinalIgnoreCase)
+            var (ip, size, tracks) = path.EndsWith(".gdi", StringComparison.OrdinalIgnoreCase)
                 ? ReadGdi(path)
-                : (ReadChd(path), FileUtils.GetFileSize(path));
+                : (ReadChd(path), FileUtils.GetFileSize(path), null);
             if (ip is null)
                 return Task.FromResult<List<Rom>>([]);
 
@@ -31,6 +32,7 @@ public class DreamcastDiscParser : IRomParser<DreamcastConsole>
                 DiscNumber = ip.DiscNumber,
                 Path = path,
                 Size = size,
+                CompanionFiles = tracks,
             };
             game.AddTitleName(string.IsNullOrEmpty(ip.Title) ? Path.GetFileNameWithoutExtension(path) : ip.Title);
             foreach (var region in ip.Regions) game.AddRegion(region);
@@ -44,45 +46,31 @@ public class DreamcastDiscParser : IRomParser<DreamcastConsole>
         }
     }
 
-    // Lines after the track count: "<track> <lba> <type 4=data/0=audio> <sector size> <file> <offset>"; file may be quoted.
-    private static (DreamcastIpBin? Ip, long Size) ReadGdi(string gdiPath)
+    // Every track is a companion of the sheet and counts towards the size; IP.BIN comes from a data track.
+    private static (DreamcastIpBin? Ip, long Size, List<string>? Tracks) ReadGdi(string gdiPath)
     {
         var dir = Path.GetDirectoryName(gdiPath)!;
-        List<(long Lba, int Type, int SectorSize, string File)> tracks = [];
-        foreach (var line in File.ReadLines(gdiPath).Skip(1))
+        var tracks = GdiSheet.ReadFile(gdiPath);
+        if (tracks.Count == 0)
         {
-            var trimmed = line.Trim();
-            if (trimmed.Length == 0) continue;
-            string file;
-            string[] fields;
-            var quote = trimmed.IndexOf('"');
-            if (quote >= 0)
-            {
-                var end = trimmed.IndexOf('"', quote + 1);
-                if (end < 0) continue;
-                file = trimmed[(quote + 1)..end];
-                fields = trimmed[..quote].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            }
-            else
-            {
-                fields = trimmed.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                if (fields.Length < 5) continue;
-                file = fields[4];
-            }
-            if (fields.Length < 4 || !long.TryParse(fields[1], out var lba) || !int.TryParse(fields[2], out var type)
-                || !int.TryParse(fields[3], out var sectorSize)) continue;
-            tracks.Add((lba, type, sectorSize, Path.Combine(dir, file)));
+            AppLog.Warn($"[Dreamcast] {Path.GetFileName(gdiPath)}: the GDI lists no track");
+            return (null, 0, null);
+        }
+        var names = tracks.Select(t => t.File).Distinct(StringComparer.Ordinal).ToList();
+        if (DiscSheet.MissingFiles(gdiPath, names) is [var missing, ..] all)
+        {
+            AppLog.Warn($"[Dreamcast] {Path.GetFileName(gdiPath)}: incomplete set, {all.Count} track file(s) missing ('{missing}')");
+            return (null, 0, null);
         }
 
-        var size = tracks.Sum(t => Math.Max(0, FileUtils.GetFileSize(t.File)));
+        var size = names.Sum(n => Math.Max(0, FileUtils.GetFileSize(DiscSheet.Resolve(dir, n))));
         foreach (var track in tracks.Where(t => t.Type == 4).OrderBy(t => t.Lba >= HighDensityLba ? 0 : 1))
         {
-            if (!File.Exists(track.File)) continue;
-            using var fs = FileUtils.OpenRead(track.File);
+            using var fs = FileUtils.OpenRead(DiscSheet.Resolve(dir, track.File));
             if (DreamcastIpBin.Read(fs, track.SectorSize, 0) is { } ip)
-                return (ip, size);
+                return (ip, size, names);
         }
-        return (null, size);
+        return (null, size, names);
     }
 
     // CHD CD frames are 2448 bytes; check the first frame of each data track, high-density area first.

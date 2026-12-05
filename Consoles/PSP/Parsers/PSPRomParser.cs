@@ -8,7 +8,7 @@ public class PSPRomParser : IRomParser<PSPConsole>, IContentSniffer
 {
     // Only an ISO 9660 image that names another system is ruled out.
     public bool CanParse(string path, ReadOnlySpan<byte> header) =>
-        !FileMagic.HasExtension(path, "iso") || FileMagic.IsoSystemId(header) is null or "PSP GAME";
+        !FileMagic.HasExtension(path, "iso") || FileMagic.IsoSystemId(header) == "PSP GAME";
 
     private const string SfoPath = @"PSP_GAME\PARAM.SFO";
     private const string IconPath = @"PSP_GAME\ICON0.PNG";

@@ -40,6 +40,32 @@ public static class ConsoleModules
         {
             _assembliesField = value;
             _consoleOfRom.Clear();
+            _registry = null;
+        }
+    }
+
+    // Console types, modules and descriptors, built once per assembly set (they were reflected on every access).
+    private sealed record Registry(List<Assembly> For, IReadOnlyList<Type> ConsoleTypes, IReadOnlyList<IConsoleModule> Modules,
+        IReadOnlyList<ConsoleDescriptor> Descriptors);
+
+    private static Registry? _registry;
+
+    private static Registry Current
+    {
+        get
+        {
+            var assemblies = _assemblies;
+            if (_registry is { } r && ReferenceEquals(r.For, assemblies)) return r;
+            var types = assemblies.SelectMany(SafeTypes).ToList();
+            IReadOnlyList<Type> consoles = [.. types.Where(t => typeof(GamingConsole).IsAssignableFrom(t) && !t.IsAbstract && t != typeof(GamingConsole))];
+            IReadOnlyList<IConsoleModule> modules = [.. types
+                .Where(t => typeof(IConsoleModule).IsAssignableFrom(t) && !t.IsAbstract && t.GetConstructor(Type.EmptyTypes) is not null)
+                .Select(t => (IConsoleModule)Activator.CreateInstance(t)!)];
+            IReadOnlyList<ConsoleDescriptor> descriptors = [.. consoles.Select(c => Describe(c, modules))
+                .OrderBy(d => d.DisplayName, StringComparer.OrdinalIgnoreCase)];
+            r = new Registry(assemblies, consoles, modules, descriptors);
+            _registry = r;
+            return r;
         }
     }
 
@@ -94,16 +120,15 @@ public static class ConsoleModules
 
     public static IEnumerable<Type> AllTypes => _assemblies.SelectMany(SafeTypes);
 
-    public static IReadOnlyList<Type> ConsoleTypes =>
-        [.. AllTypes.Where(t => typeof(GamingConsole).IsAssignableFrom(t) && !t.IsAbstract && t != typeof(GamingConsole))];
+    public static IReadOnlyList<Type> ConsoleTypes => Current.ConsoleTypes;
 
-    public static IReadOnlyList<IConsoleModule> Modules =>
-        [.. AllTypes.Where(t => typeof(IConsoleModule).IsAssignableFrom(t) && !t.IsAbstract && t.GetConstructor(Type.EmptyTypes) is not null)
-            .Select(t => (IConsoleModule)Activator.CreateInstance(t)!)];
+    public static IReadOnlyList<IConsoleModule> Modules => Current.Modules;
 
-    public static ConsoleDescriptor Describe(Type consoleType)
+    public static ConsoleDescriptor Describe(Type consoleType) => Describe(consoleType, Modules);
+
+    private static ConsoleDescriptor Describe(Type consoleType, IReadOnlyList<IConsoleModule> modules)
     {
-        var module = Modules.FirstOrDefault(m => m.Descriptor.ConsoleType == consoleType);
+        var module = modules.FirstOrDefault(m => m.Descriptor.ConsoleType == consoleType);
         if (module is not null) return module.Descriptor;
         var id = IdOf(consoleType);
         return consoleType.GetCustomAttribute<ConsoleInfoAttribute>() is { } info
@@ -141,8 +166,7 @@ public static class ConsoleModules
     }
 
     /// <summary>Every console, sorted by display name.</summary>
-    public static IReadOnlyList<ConsoleDescriptor> Descriptors =>
-        [.. ConsoleTypes.Select(Describe).OrderBy(d => d.DisplayName, StringComparer.OrdinalIgnoreCase)];
+    public static IReadOnlyList<ConsoleDescriptor> Descriptors => Current.Descriptors;
 
     private static (List<Assembly> For, Dictionary<string, Type> Map)? _types;
 

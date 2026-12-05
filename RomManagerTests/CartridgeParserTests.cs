@@ -114,7 +114,7 @@ public sealed class CartridgeParserTests : IDisposable
         var game = (await new Nintendo64RomParser().ProcessFile(Write("mk.z64", N64Header()))).Should().ContainSingle().Subject;
         Golden.Verify("n64-mk-z64", [game], _dir);
 
-        game.TitleID.Should().Be("KT");
+        game.TitleID.Should().Be("NKTE");
         game.Titles![0].Value.Should().Be("MARIOKART64");
         game.Regions.Should().Equal(Region.USA);
     }
@@ -128,7 +128,7 @@ public sealed class CartridgeParserTests : IDisposable
 
         var game = (await new Nintendo64RomParser().ProcessFile(Write("mk.v64", rom))).Should().ContainSingle().Subject;
 
-        game.TitleID.Should().Be("KT");
+        game.TitleID.Should().Be("NKTE");
         game.Titles![0].Value.Should().Be("MARIOKART64");
     }
 
@@ -141,7 +141,7 @@ public sealed class CartridgeParserTests : IDisposable
 
         var game = (await new Nintendo64RomParser().ProcessFile(Write("mk.n64", rom))).Should().ContainSingle().Subject;
 
-        game.TitleID.Should().Be("KT");
+        game.TitleID.Should().Be("NKTE");
         game.Size.Should().Be(rom.Length);
     }
 

@@ -84,6 +84,20 @@ public class Rom
     public bool IsDemo { get; set; }
     public bool IsFolderFormat { get; set; }
 
+    /// <summary>
+    /// For disc sets described by a sheet (<c>.cue</c>, <c>.gdi</c>; <see cref="Path"/> is the sheet): the track files
+    /// the sheet references, as written in it (relative to the sheet's folder). Move, rename, delete and undo act on
+    /// the sheet and these files as one unit. Null when the parser did not read a sheet.
+    /// </summary>
+    public List<string>? CompanionFiles { get; set; }
+
+    /// <summary>
+    /// The <c>.m3u</c> playlist that lists this disc (full path), found after each scan; not stored. Discs of one
+    /// playlist are grouped as one game.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? Playlist { get; set; }
+
     public Rom()
     {
     }
@@ -185,6 +199,7 @@ public class Rom
         Languages = Union(Languages, other.Languages, l => l);
         Genres = Union(Genres, other.Genres, g => g);
         Images = Union(Images, other.Images, i => i);
+        CompanionFiles = Union(CompanionFiles, other.CompanionFiles, f => f);
         Titles = Union(Titles, other.Titles, t => t.Value);
         Descriptions = Union(Descriptions, other.Descriptions, d => (d.Language, d.Value));
         Ratings = Union(Ratings, other.Ratings, r => r.Name);
@@ -469,4 +484,49 @@ public interface IFolderLayout
 {
     /// <summary>How many folders above the marker file the game folder is (1 = its folder); 0 when unknown.</summary>
     int FolderLevelsAboveMarker(string markerFileName);
+
+    /// <summary>
+    /// True when the name of the game folder <paramref name="folder"/> is part of the console's layout and must not
+    /// change (a Vita <c>app/PCSE00421</c>, a PS3 <c>game/BLUS30001</c>, an Xbox 360 <c>00007000</c>): the console finds
+    /// the title by that name. Rename and organize leave it as it is.
+    /// </summary>
+    bool KeepsFolderName(string folder) => false;
+
+    /// <summary>
+    /// Where <paramref name="folder"/> sits in the console's installed layout, relative to the layout's root
+    /// (<c>app/PCSE00421</c>, <c>addcont/PCSE00421/LABEL</c>); null when it is not in one. The root can be a per-game
+    /// folder (<c>Game [PCSE00421]/app/PCSE00421</c>), see <c>FolderLayouts</c>.
+    /// </summary>
+    string? LayoutPath(string folder) => null;
+
+    /// <summary>The name the console expects for <paramref name="folder"/> (its title ID, a DLC label); null when any name does.</summary>
+    string? ExpectedFolderName(string folder) => null;
+
+    /// <summary>
+    /// Where <paramref name="folder"/> belongs when it is a title folder out of place in the console's layout (a Vita
+    /// DLC in <c>PCSE00421/LABEL</c> without its <c>addcont</c>, or nested once too often); null when it is fine.
+    /// </summary>
+    string? RepairPath(string folder) => null;
+
+    /// <summary>
+    /// Folders next to the layout that belong to a title and go with it into its per-game folder, relative to the
+    /// layout's root (Vita <c>license/app/PCSE00421</c>, <c>license/addcont/PCSE00421</c>).
+    /// </summary>
+    IEnumerable<string> CompanionFolders(string titleId) => [];
+
+    /// <summary>
+    /// Where this title goes in the console's layout, relative to its root, wherever it is now (a loose Vita dump:
+    /// <c>app/PCSE00421</c>, <c>patch/PCSE00421</c>, <c>addcont/PCSE00421/LABEL</c>); null when the console has none.
+    /// </summary>
+    string? TitleLayoutPath() => null;
+}
+
+/// <summary>
+/// A disc of a game that ships on several (GameCube, Dreamcast, Xbox 360): the discs share a title and often a title
+/// ID, so duplicate and 1G1R checks tell them apart by <see cref="DiscNumber"/>.
+/// </summary>
+public interface IMultiDiscRom
+{
+    /// <summary>1 for the first (or only) disc.</summary>
+    int DiscNumber { get; }
 }

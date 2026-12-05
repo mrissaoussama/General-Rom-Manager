@@ -3,8 +3,12 @@ using RomManagerShared.Utils;
 
 namespace RomManagerShared.Base;
 
-/// <summary>One file or folder to put back: <see cref="From"/> is where it is now, <see cref="To"/> where it was.</summary>
-public sealed record PathMove(string From, string To, bool IsDirectory);
+/// <summary>
+/// One file or folder to put back: <see cref="From"/> is where it is now, <see cref="To"/> where it was. For a
+/// <c>.cue</c>/<c>.gdi</c> sheet whose tracks were renamed, <see cref="SheetRenames"/> maps the references now written in
+/// it to the ones to write back (applied after every move of the plan).
+/// </summary>
+public sealed record PathMove(string From, string To, bool IsDirectory, IReadOnlyDictionary<string, string>? SheetRenames = null);
 
 /// <summary>A finished rename/move that can still be undone, as stored in the journal.</summary>
 public sealed record JournalEntry(Guid Id, string Name, string Category, DateTime CompletedAt, List<PathMove> Undo);

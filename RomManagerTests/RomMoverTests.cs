@@ -30,7 +30,7 @@ public class RomMoverTests : IDisposable
     [Fact]
     public void MoveFiles_MovesWholeFolderForFolderFormatRoms()
     {
-        var game = Path.Combine(_tempSource, "Zelda [00050000101C9500]");
+        var game = Path.Combine(_tempSource, "Game 4 [0005000010100300]");
         Directory.CreateDirectory(Path.Combine(game, "code"));
         Directory.CreateDirectory(Path.Combine(game, "content", "empty"));
         File.WriteAllText(Path.Combine(game, "code", "app.xml"), "<app/>");
@@ -44,7 +44,7 @@ public class RomMoverTests : IDisposable
 
         result.Success.Should().BeTrue();
         Directory.Exists(game).Should().BeFalse();
-        var moved = Path.Combine(_tempTarget, "Zelda [00050000101C9500]");
+        var moved = Path.Combine(_tempTarget, "Game 4 [0005000010100300]");
         File.ReadAllText(Path.Combine(moved, "content", "data.bin")).Should().Be("data");
         Directory.Exists(Path.Combine(moved, "content", "empty")).Should().BeTrue();
         rom.Path.Should().Be(Path.Combine(moved, "code", "app.xml"));
@@ -63,6 +63,33 @@ public class RomMoverTests : IDisposable
         results.Should().ContainSingle().Which.Success.Should().BeTrue();
         game.Path.Should().Be(Path.Combine(_tempTarget, "bundle.nsp"));
         update.Path.Should().Be(game.Path);
+    }
+
+    // Regression: a PS3 game folder moved with the .pkg files in it, then each .pkg failed "Could not find file".
+    [Fact]
+    public void MoveFiles_ARomInsideAMovedFolder_GoesWithIt()
+    {
+        var game = Path.Combine(_tempSource, "Game 1 [BLUS00001]");
+        Directory.CreateDirectory(Path.Combine(game, "code"));
+        File.WriteAllText(Path.Combine(game, "code", "app.xml"), "<app/>");
+        var pkgPath = Path.Combine(game, "Game 2 [BLUS00002].pkg");
+        File.WriteAllText(pkgPath, "pkg");
+        var folderRom = new RomManagerShared.WiiU.WiiUGame { Path = Path.Combine(game, "code", "app.xml"), IsFolderFormat = true };
+        var pkg = new Game { Path = pkgPath };
+
+        var results = new RomMover(_tempTarget).MoveFiles([pkg, folderRom]);
+
+        results.Should().ContainSingle().Which.Success.Should().BeTrue();
+        var moved = Path.Combine(_tempTarget, "Game 1 [BLUS00001]");
+        pkg.Path.Should().Be(Path.Combine(moved, "Game 2 [BLUS00002].pkg"));
+        File.Exists(pkg.Path).Should().BeTrue();
+    }
+
+    [Fact]
+    public void Reserve_KeepsAtLeastTenGigabytesFree()
+    {
+        RomMover.Reserve(100L * 1024 * 1024 * 1024).Should().Be(10L * 1024 * 1024 * 1024);
+        RomMover.Reserve(4000L * 1024 * 1024 * 1024).Should().Be(80L * 1024 * 1024 * 1024);
     }
 
     [Fact]

@@ -1,0 +1,120 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:res="using:AvaloniaUI.Resources"
+             xmlns:vm="using:AvaloniaUI.ViewModels"
+             x:Class="AvaloniaUI.Views.DialogViews.AddToLibraryView"
+             x:DataType="vm:AddToLibraryViewModel">
+    <DockPanel>
+        <StackPanel DockPanel.Dock="Top" Spacing="6" Margin="0,0,0,8">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <TextBlock Classes="label" Text="{x:Static res:Strings.Import_Add}" VerticalAlignment="Center" Width="110" />
+                <Button Content="{x:Static res:Strings.Import_PickFolder}" Command="{Binding PickFolderCommand}"
+                        ToolTip.Tip="{x:Static res:Strings.Import_PickFolderTip}" />
+                <Button Content="{x:Static res:Strings.Import_PickFiles}" Command="{Binding PickFilesCommand}" />
+                <Button Content="{x:Static res:Strings.Import_Drives}" Command="{Binding LoadDrivesCommand}">
+                    <Button.Flyout>
+                        <Flyout Placement="BottomEdgeAlignedLeft">
+                            <StackPanel Spacing="6" MinWidth="320">
+                                <TextBlock Classes="muted" Text="{x:Static res:Strings.Import_DrivesHint}" TextWrapping="Wrap" MaxWidth="420" />
+                                <ItemsControl ItemsSource="{Binding Drives}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:DriveChoice">
+                                            <CheckBox Content="{Binding Label}" IsChecked="{Binding IsChecked}" />
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Button Content="{x:Static res:Strings.Import_UseDrives}" Command="{Binding UseDrivesCommand}" HorizontalAlignment="Right" />
+                            </StackPanel>
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
+                <Button Content="{x:Static res:Strings.Import_Clear}" Command="{Binding ClearCommand}" />
+                <Button Content="{x:Static res:Strings.Import_SkipList}">
+                    <Button.Flyout>
+                        <Flyout Placement="BottomEdgeAlignedLeft">
+                            <StackPanel Spacing="6" Width="420">
+                                <TextBlock Classes="muted" Text="{x:Static res:Strings.Import_SkipListHint}" TextWrapping="Wrap" />
+                                <TextBox Text="{Binding ExcludedText}" AcceptsReturn="True" Height="220" TextWrapping="NoWrap"
+                                         AutomationProperties.Name="{x:Static res:Strings.Import_SkipList}" />
+                                <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+                                    <Button Content="{x:Static res:Strings.Import_ResetSkipList}" Command="{Binding ResetExcludedCommand}" />
+                                    <Button Content="{x:Static res:Strings.Import_ApplySkipList}" Command="{Binding ApplyExcludedCommand}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
+            </StackPanel>
+            <ItemsControl ItemsSource="{Binding Picked}" Margin="116,0,0,0" ToolTip.Tip="{x:Static res:Strings.Import_AddMoreHint}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><WrapPanel /></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:ImportSource">
+                        <Border BorderThickness="1" BorderBrush="{DynamicResource SystemControlForegroundBaseLowBrush}" CornerRadius="4"
+                                Padding="6,2,2,2" Margin="0,0,6,4">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <ProgressBar IsIndeterminate="True" Width="24" Height="4" IsVisible="{Binding IsRunning}" VerticalAlignment="Center" MinWidth="24" />
+                                <TextBlock Text="{Binding Label}" VerticalAlignment="Center" MaxWidth="260" TextTrimming="CharacterEllipsis"
+                                           ToolTip.Tip="{Binding Label}" />
+                                <TextBlock Text="{Binding Status}" Classes="muted" VerticalAlignment="Center" MaxWidth="260" TextTrimming="CharacterEllipsis"
+                                           ToolTip.Tip="{Binding Status}" />
+                                <Button Content="✕" Padding="6,0" VerticalAlignment="Center" ToolTip.Tip="{x:Static res:Strings.Import_RemoveSource}"
+                                        AutomationProperties.Name="{x:Static res:Strings.Import_RemoveSource}"
+                                        Command="{Binding $parent[ItemsControl].((vm:AddToLibraryViewModel)DataContext).RemoveCommand}"
+                                        CommandParameter="{Binding}" />
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <TextBlock Classes="label" Text="{x:Static res:Strings.Import_Action}" VerticalAlignment="Center" Width="110" />
+                <RadioButton GroupName="mode" Content="{x:Static res:Strings.Import_Move}" IsChecked="{Binding IsMove}" />
+                <RadioButton GroupName="mode" Content="{x:Static res:Strings.Import_Copy}" IsChecked="{Binding IsCopy}" />
+                <RadioButton GroupName="mode" Content="{x:Static res:Strings.Import_Keep}" IsChecked="{Binding IsKeep}" />
+                <CheckBox Content="{x:Static res:Strings.Import_RemoveEmptiedFolders}" IsChecked="{Binding RemoveEmptiedFolders}" IsVisible="{Binding IsMove}"
+                          ToolTip.Tip="{x:Static res:Strings.Import_RemoveEmptiedFoldersTip}" />
+                <CheckBox Content="{x:Static res:Strings.Import_RenameAdded}" IsChecked="{Binding RenameAdded}" IsVisible="{Binding NeedsLibraryFolder}"
+                          IsEnabled="{Binding CanRenameAdded}" ToolTip.Tip="{x:Static res:Strings.Import_RenameAddedTip}" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding NeedsLibraryFolder}">
+                <TextBlock Classes="label" Text="{x:Static res:Strings.Import_Into}" VerticalAlignment="Center" Width="110" />
+                <ComboBox ItemsSource="{Binding LibraryFolders}" SelectedItem="{Binding LibraryFolder}" MinWidth="360"
+                          PlaceholderText="{x:Static res:Strings.Import_NoLibraryFolder}"
+                          AutomationProperties.Name="{x:Static res:Strings.Import_Into}" />
+                <Button Content="{x:Static res:Strings.Import_OtherFolder}" Command="{Binding ChooseLibraryFolderCommand}" />
+            </StackPanel>
+            <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" FontWeight="SemiBold" />
+            <ProgressBar Minimum="0" Maximum="100" Value="{Binding PlanProgress}" IsVisible="{Binding IsPlanning}" Height="4" />
+            <DockPanel>
+                <CheckBox DockPanel.Dock="Right" Content="{x:Static res:Strings.Import_HideSkipped}" IsChecked="{Binding HideSkipped}" VerticalAlignment="Top" />
+                <TextBlock Text="{Binding ConsoleCounts}" TextWrapping="Wrap" Classes="muted" VerticalAlignment="Center" />
+            </DockPanel>
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" Margin="0,10,0,0">
+            <Button Content="{x:Static res:Strings.Common_Cancel}" IsCancel="True" Command="{Binding CancelCommand}" />
+            <Button Content="{x:Static res:Strings.Import_Go}" IsDefault="True" Command="{Binding ConfirmCommand}" />
+        </StackPanel>
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="32,2*,140,3*" Margin="12,0,12,2">
+            <CheckBox IsThreeState="True" IsChecked="{Binding AllChecked}" MinWidth="0" Padding="0"
+                      ToolTip.Tip="{x:Static res:Strings.Import_SelectAll}" AutomationProperties.Name="{x:Static res:Strings.Import_SelectAll}" />
+            <TextBlock Grid.Column="1" Classes="label" Text="{x:Static res:Strings.Import_ColumnItem}" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="2" Classes="label" Text="{x:Static res:Strings.Import_ColumnConsole}" Margin="8,0" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="3" Classes="label" Text="{x:Static res:Strings.Import_ColumnOutcome}" VerticalAlignment="Center" />
+        </Grid>
+        <ListBox ItemsSource="{Binding Rows}">
+            <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:ImportRow">
+                    <Grid ColumnDefinitions="32,2*,140,3*" Opacity="{Binding WillChange, Converter={x:Static vm:ImportRowOpacity.Instance}}">
+                        <CheckBox IsChecked="{Binding IsChecked}" IsEnabled="{Binding WillChange}" MinWidth="0" Padding="0" VerticalAlignment="Center"
+                                  AutomationProperties.Name="{Binding Source}" />
+                        <TextBlock Grid.Column="1" Text="{Binding Source}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding FullPath}" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="2" Text="{Binding Console}" Margin="8,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="3" Text="{Binding Outcome}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Outcome}" Classes="muted" VerticalAlignment="Center" />
+                    </Grid>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+    </DockPanel>
+</UserControl>

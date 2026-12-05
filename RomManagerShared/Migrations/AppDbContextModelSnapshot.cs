@@ -30,6 +30,9 @@ namespace RomManagerShared.Migrations
                     b.Property<string>("DataFingerprint")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("Detached")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Error")
                         .HasColumnType("TEXT");
 
@@ -53,12 +56,57 @@ namespace RomManagerShared.Migrations
                     b.Property<long>("Size")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("VolumeId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("VolumePath")
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("VolumeId");
 
                     b.HasIndex("Console", "Path")
                         .IsUnique();
 
                     b.ToTable("LibraryFiles");
+                });
+
+            modelBuilder.Entity("RomManagerShared.Base.Library.LibraryVolume", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FileSystem")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("FreeBytes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Label")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LastMountPath")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("LastSeenUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Source")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("TotalBytes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("UserName")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Volumes");
                 });
 
             modelBuilder.Entity("RomManagerShared.Base.Library.RomMetadataOverride", b =>
@@ -143,6 +191,8 @@ namespace RomManagerShared.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Value");
 
                     b.ToTable("RomHashes");
                 });

@@ -1,4 +1,4 @@
-﻿using RomManagerShared.GameBoy;
+using RomManagerShared.GameBoy;
 using RomManagerShared.NES;
 using Avalonia;
 using Avalonia.Controls;
@@ -185,6 +185,37 @@ public sealed class HeadlessUiTests
     });
 
     [Fact]
+    public Task ClickingAColumnHeader_SortsTheRows() => SortByHeader(grouped: false);
+
+    [Fact]
+    public Task ClickingAColumnHeader_SortsTheGroups_WhenGrouped() => SortByHeader(grouped: true);
+
+    private static Task SortByHeader(bool grouped) => Ui(() =>
+    {
+        var vm = new TestConsoleViewModel { IsGrouped = grouped };
+        var roms = new[] { "Charlie", "Alpha", "Bravo" }.Select(t =>
+        {
+            var rom = new Game { Path = Path.Combine(Path.GetTempPath(), t + ".nes"), TitleID = t[..1] };
+            rom.AddTitleName(t);
+            return (Rom)rom;
+        }).ToArray();
+        vm.Show(roms);
+        var window = new Window { Width = 1200, Height = 800, Content = vm };
+        window.Show();
+        window.UpdateLayout();
+        Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+
+        var header = Find<Avalonia.Controls.DataGridColumnHeader>(window, h => h.Content as string == "Title");
+        var center = header.TranslatePoint(new Point(header.Bounds.Width / 2, header.Bounds.Height / 2), window)!.Value;
+        window.MouseMove(center);
+        window.MouseDown(center, MouseButton.Left);
+        window.MouseUp(center, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        vm.RomsView.Cast<RomViewModel>().Select(r => r.Title).Should().Equal("Alpha", "Bravo", "Charlie");
+    });
+
+    [Fact]
     public Task CardView_ArrowKeysMoveFocusBetweenCards() => Ui(() =>
     {
         var vm = new TestConsoleViewModel { IsCardView = true };
@@ -239,6 +270,7 @@ public sealed class HeadlessUiTests
 
         sw.Restart();
         vm.SearchText = "Game 049";
+        vm.ApplySearch(); // skip the typing debounce
         Dispatcher.UIThread.RunJobs();
         window.UpdateLayout();
         var filter = sw.ElapsedMilliseconds;

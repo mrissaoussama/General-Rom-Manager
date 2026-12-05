@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using RomManagerShared.Base;
+using RomManagerShared.Utils.Disc;
 
 namespace RomManagerShared.Utils;
 
@@ -95,7 +96,8 @@ public sealed class DuplicateDetector
     public static IReadOnlyList<DuplicateGroup> FindExactCopies(IEnumerable<Rom> roms) =>
         [.. roms
             .Where(r => !string.IsNullOrEmpty(r.TitleID) && !string.IsNullOrEmpty(r.Path))
-            .GroupBy(r => (Id: r.TitleID!.ToUpperInvariant(), Type: r.GetType().Name, Version: r.Version ?? ""))
+            // Discs of one game share the title ID (GameCube, Xbox 360): disc 2 is no copy of disc 1.
+            .GroupBy(r => (Id: r.TitleID!.ToUpperInvariant(), Type: r.GetType().Name, Version: r.Version ?? "", Disc: DiscTag.KeyOf(r)))
             .Select(g => g.DistinctBy(r => r.Path!, FileUtils.PathComparer).ToList())
             .Where(g => g.Count > 1)
             .Select(g => new DuplicateGroup(g[0].TitleID!, DuplicateStrategy.TitleId,
@@ -109,10 +111,10 @@ public sealed class DuplicateDetector
     {
         return roms
             .Where(r => !string.IsNullOrEmpty(r.TitleID))
-            .GroupBy(r => r.TitleID!, StringComparer.OrdinalIgnoreCase)
+            .GroupBy(r => (Id: r.TitleID!.ToUpperInvariant(), Disc: DiscTag.KeyOf(r)))
             .Where(g => g.Count() > 1)
             .Select(g => new DuplicateGroup(
-                g.Key,
+                g.First().TitleID!,
                 DuplicateStrategy.TitleId,
                 RankGroup(g.ToList())));
     }
@@ -135,12 +137,10 @@ public sealed class DuplicateDetector
     {
         return roms
             .Where(r => r.Titles?.Count > 0)
-            .GroupBy(
-                r => NormalizeTitleName(r.Titles!.FirstOrDefault()?.Value ?? ""),
-                StringComparer.OrdinalIgnoreCase)
-            .Where(g => g.Key.Length > 0 && g.Count() > 1)
+            .GroupBy(r => (Name: NormalizeTitleName(r.Titles!.FirstOrDefault()?.Value ?? ""), Disc: DiscTag.KeyOf(r)))
+            .Where(g => g.Key.Name.Length > 0 && g.Count() > 1)
             .Select(g => new DuplicateGroup(
-                g.Key,
+                g.Key.Name,
                 DuplicateStrategy.TitleName,
                 RankGroup(g.ToList())));
     }

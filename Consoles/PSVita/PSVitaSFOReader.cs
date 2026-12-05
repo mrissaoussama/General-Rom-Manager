@@ -13,10 +13,15 @@ public static class PSVitaSFOReader
     private static Rom? GetData(ParamSfo sfo)
     {
         var category = sfo.Category.ToUpperInvariant();
-        Rom? rom = category.Contains("GD") ? new PSVitaGame()
-            : category.Contains("GC") || category.Contains("AC") ? new PSVitaDLC()
-            : category.Contains("GP") ? new PSVitaUpdate()
-            : null;
+        // gd: application, gc: game card application, gp: patch, ac: additional content. A suffix marks other kinds of
+        // the same thing: gdc/gpc are non-game apps (Facebook, WeatherNation) and their patches, gdb/gdd system apps.
+        Rom? rom = category switch
+        {
+            _ when category.StartsWith("GD", StringComparison.Ordinal) || category.StartsWith("GC", StringComparison.Ordinal) => new PSVitaGame(),
+            _ when category.StartsWith("GP", StringComparison.Ordinal) => new PSVitaUpdate(),
+            _ when category.StartsWith("AC", StringComparison.Ordinal) => new PSVitaDLC(),
+            _ => null,
+        };
         if (rom == null) return null;
         rom.TitleID = sfo.TitleId;
         rom.ProductCode = sfo.ContentId;

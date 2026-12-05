@@ -46,6 +46,28 @@ public static class PsnPkgReader
         return fs.Read(magic) == 4 && BinaryPrimitives.ReadUInt32BigEndian(magic) == Pkg3Magic;
     }
 
+    /// <summary>
+    /// The platform of a "PKG" package from its first bytes only (the content type in the unencrypted metadata),
+    /// for header checks; <see cref="PsnPlatform.Unknown"/> when it is not one or the type is not in the header.
+    /// </summary>
+    public static PsnPlatform PlatformOf(ReadOnlySpan<byte> header)
+    {
+        if (header.Length < 0xC0 || BinaryPrimitives.ReadUInt32BigEndian(header) != Pkg3Magic) return PsnPlatform.Unknown;
+        var offset = BinaryPrimitives.ReadUInt32BigEndian(header[0x08..]);
+        var count = BinaryPrimitives.ReadUInt32BigEndian(header[0x0C..]);
+        for (uint i = 0; i < count && i < 64 && offset + 8 <= (uint)header.Length; i++)
+        {
+            var id = BinaryPrimitives.ReadUInt32BigEndian(header[(int)offset..]);
+            var size = BinaryPrimitives.ReadUInt32BigEndian(header[((int)offset + 4)..]);
+            offset += 8;
+            if (id == 0x02 && size >= 4 && offset + 4 <= (uint)header.Length)
+                return GetPlatform((int)BinaryPrimitives.ReadUInt32BigEndian(header[(int)offset..]));
+            if (size > (uint)header.Length) break;
+            offset += size;
+        }
+        return PsnPlatform.Unknown;
+    }
+
     public static PsnPkgInfo Read(string path)
     {
         using var fs = FileUtils.OpenRead(path);

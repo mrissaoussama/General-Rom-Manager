@@ -8,7 +8,7 @@ public static class PS3Utils
     public static string vpkSfoFilePath = "sce_sys/param.sfo";
     public static bool IsPS3Rom(string filePath, bool checkExtensionOnly = false)
     {
-        if (Path.GetExtension(filePath).Contains("pkg"))
+        if (Path.GetExtension(filePath).Equals(".pkg", StringComparison.OrdinalIgnoreCase))
         {
             try
             {
@@ -35,9 +35,9 @@ public static class PS3Utils
                 return false;
             }
         }
-        else if (Path.GetExtension(filePath).Contains("sfo"))
+        else if (Path.GetExtension(filePath).Equals(".sfo", StringComparison.OrdinalIgnoreCase))
         {
-            using FileStream fileStream = new(filePath, FileMode.Open, FileAccess.Read);
+            using FileStream fileStream = RomManagerShared.Utils.FileUtils.OpenRead(filePath);
             using MemoryStream memoryStream = new();
             fileStream.CopyTo(memoryStream);
 

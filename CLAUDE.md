@@ -4,14 +4,14 @@ Cross-platform ROM library manager (.NET 10 + Avalonia). Scans ROM folders per c
 headers/containers, enriches metadata from title databases, and offers rename/move/dedupe/hash
 actions plus a plugin system.
 
-Docs: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/ROADMAP.md](docs/ROADMAP.md) (v6 plan; v1–v5 in ROADMAP-v1.md … ROADMAP-v5.md) ·
+Docs: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [docs/ROADMAP.md](docs/ROADMAP.md) (v7 plan; v1–v6 in ROADMAP-v1.md … ROADMAP-v6.md) ·
 [docs/decisions/](docs/decisions/) (ADRs).
 
 ## Build / run / test
 
 ```sh
-dotnet build AvaloniaApplication1/AvaloniaUI.Desktop/AvaloniaUI.Desktop.csproj
-dotnet run   --project AvaloniaApplication1/AvaloniaUI.Desktop
+dotnet build RomManager.UI/AvaloniaUI.Desktop/AvaloniaUI.Desktop.csproj
+dotnet run   --project RomManager.UI/AvaloniaUI.Desktop
 dotnet test --project RomManagerTests/RomManagerTests.csproj
 # Parser smoke test against real ROM files (see tools/ParserHarness/README.md)
 dotnet run --project tools/ParserHarness -- PS4Console "Y:\roms\PS4" 5
@@ -33,8 +33,8 @@ dotnet run --project tools/ParserHarness -- PS4Console "Y:\roms\PS4" 5
 | `Consoles/<Name>/` | One module assembly per console (`RomManager.Consoles.<Name>`): `<Name>Console` with `[ConsoleInfo]`, parsers, title-info providers, manager, options. Copied to `<app>/Consoles/`; removing a DLL removes that console |
 | `RomManagerShared/Base/` | `ConsoleManager<T>`, `OperationQueue`, library scanner, actions |
 | `RomManagerShared/Utils/` | File/hash/download utils, `PluginManager`, renamer, mover, duplicate detector, DAT matching (`Utils/Dat`) |
-| `AvaloniaApplication1/AvaloniaUI/` | UI library: `App.axaml.cs` (DI composition root), ViewModels, AXAML Views (`MainView` shell, `DashboardView`, `ConsoleView`, `RomDetailsView`); `ViewLocator` maps VM → view |
-| `AvaloniaApplication1/AvaloniaUI.Desktop/` | Desktop head (the only head that matters) |
+| `RomManager.UI/AvaloniaUI/` | UI library: `App.axaml.cs` (DI composition root), ViewModels, AXAML Views (`MainView` shell, `DashboardView`, `ConsoleView`, `RomDetailsView`); `ViewLocator` maps VM → view |
+| `RomManager.UI/AvaloniaUI.Desktop/` | Desktop head (the only head that matters) |
 | `SkyEditor.IO/` | Vendored binary IO lib (net10.0) used by 3DS code |
 | `RomManagerTests/` | xunit v3 + AwesomeAssertions: parsers (synthetic fixtures), scanner, DB, DI, view models, plugins |
 | `SamplePlugin/` | Reference plugin implementation |
@@ -52,7 +52,9 @@ dotnet run --project tools/ParserHarness -- PS4Console "Y:\roms\PS4" 5
    the `LibraryFiles` table, new/changed ones are parsed in parallel and enriched.
 3. `RomParserExecutor<T>.ParseAsync` runs every parser whose `Extensions` contains the file extension
    (skipping `IContentSniffer` parsers that rule out the file's header, see `FileMagic`) and merges results
-   by `TitleID` (`Rom.MergeFrom`).
+   by `TitleID` (`Rom.MergeFrom`). A `.zip`/`.7z`/`.rar` (`RomArchive`, SharpCompress; RAR volumes are `SplitFile`
+   parts) is parsed by extracting the entries the console reads to `Cache/Temp` (up to `RomArchive.MaxExtractBytes`);
+   its roms keep the archive as their path.
 4. Results are stored per file in `LibraryFiles` (JSON snapshot + parse error). What parsers log while
    parsing a file becomes its "not recognised" reason (`ParseDiagnostics`).
 

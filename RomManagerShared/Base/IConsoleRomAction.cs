@@ -50,6 +50,14 @@ public interface IUndoableRomAction
     bool CanUndo { get; }
 
     Task UndoAsync(IServiceProvider services, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The undo of the run that just finished, holding that run's state, so running the action again does not change
+    /// what this undo puts back. Called right after <see cref="IConsoleRomAction.ExecuteAsync"/>; null when there is
+    /// nothing to undo. Override it to capture per-run state: the default calls <see cref="UndoAsync"/>, which reads
+    /// whatever the instance holds when the undo runs.
+    /// </summary>
+    Func<IServiceProvider, CancellationToken, Task>? CaptureUndo() => CanUndo ? UndoAsync : null;
 }
 
 // ──────────────────────────────────────────────────────────────────────────────

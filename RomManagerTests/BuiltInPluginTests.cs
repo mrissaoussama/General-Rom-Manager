@@ -115,8 +115,40 @@ public class BuiltInPluginTests
     public void Igdb_QueryEscapesTheTitleAndFiltersByPlatform()
     {
         IgdbPlugin.Query("Say \"Hi\"", [37]).Should().StartWith("search \"Say \\\"Hi\\\"\";")
-            .And.Contain("where platforms = (37);").And.EndWith("limit 1;");
-        IgdbPlugin.Query("Zelda", null).Should().NotContain("where");
+            .And.Contain("where platforms = (37);").And.EndWith("limit 5;");
+        IgdbPlugin.Query("Zelda", null).Should().NotContain("where").And.Contain("game_type");
+    }
+
+    [Fact]
+    public void Igdb_PrefersTheExactNameAndMainGames()
+    {
+        static IgdbPlugin.IgdbGame G(string name, int? type = null, int? category = null) =>
+            System.Text.Json.JsonSerializer.Deserialize<IgdbPlugin.IgdbGame>(
+                $$"""{"name":"{{name}}"{{(type is null ? "" : $",\"game_type\":{type}")}}{{(category is null ? "" : $",\"category\":{category}")}}}""")!;
+
+        // IGDB's first hit is a DLC with a longer name: the exact main game wins.
+        IgdbPlugin.Best([G("Super Mario Odyssey - Luigi's Balloon World", 1), G("Super Mario Odyssey", 0)], "Super Mario Odyssey")!
+            .Name.Should().Be("Super Mario Odyssey");
+        // Same name: the main game (category 0, the older field) before a remake.
+        IgdbPlugin.Best([G("Pokémon Snap", 8), G("Pokemon Snap", category: 0)], "POKEMON SNAP")!.Name.Should().Be("Pokemon Snap");
+        // Nothing better: IGDB's order.
+        IgdbPlugin.Best([G("Alpha"), G("Beta")], "Gamma")!.Name.Should().Be("Alpha");
+        IgdbPlugin.Best([], "x").Should().BeNull();
+    }
+
+    [Fact]
+    public void Igdb_BacksOffAsRetryAfterSays()
+    {
+        using var withDelta = new HttpResponseMessage(System.Net.HttpStatusCode.TooManyRequests);
+        withDelta.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(3));
+        IgdbPlugin.RetryDelay(withDelta, 0).Should().Be(TimeSpan.FromSeconds(3));
+
+        using var tooLong = new HttpResponseMessage(System.Net.HttpStatusCode.TooManyRequests);
+        tooLong.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromHours(1));
+        IgdbPlugin.RetryDelay(tooLong, 0).Should().Be(TimeSpan.FromSeconds(30));
+
+        using var none = new HttpResponseMessage(System.Net.HttpStatusCode.TooManyRequests);
+        IgdbPlugin.RetryDelay(none, 2).Should().Be(TimeSpan.FromSeconds(4));
     }
 
     [Fact]

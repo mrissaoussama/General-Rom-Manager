@@ -125,6 +125,21 @@ public sealed class SegaNecTests : IDisposable
     }
 
     [Fact]
+    public void GenesisParser_RulesOutMarkdownFiles_ButNotDumpsWithoutAHeader()
+    {
+        var parser = new GenesisRomParser();
+        var readme = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("# Notes\n\nSome *markdown* text \u2014 with UTF-8.\r\n", 40)));
+        parser.CanParse("README.md", readme).Should().BeFalse("a Markdown file");
+        parser.CanParse("tiny.md", new byte[100]).Should().BeFalse("shorter than the header");
+
+        parser.CanParse("sonic.md", GenesisRom()).Should().BeTrue();
+        parser.CanParse("sonic.smd", ToSmd(GenesisRom())).Should().BeTrue();
+        var noHeader = new byte[0x400];
+        noHeader[0] = 0x00; noHeader[1] = 0xFF; noHeader[3] = 0x10; // the 68000 vectors
+        parser.CanParse("proto.md", noHeader).Should().BeTrue("a dump without the SEGA header is binary");
+    }
+
+    [Fact]
     public async Task GenesisParserAndProvider_HandleSmdDumps()
     {
         var raw = GenesisRom();

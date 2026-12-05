@@ -6,9 +6,28 @@ using RomManagerShared.Utils;
 namespace RomManagerShared.Genesis.Parsers;
 
 /// <summary>Mega Drive header at 0x100 (raw, copier-headered or SMD-interleaved dumps).</summary>
-public class GenesisRomParser : IRomParser<GenesisConsole>
+public class GenesisRomParser : IRomParser<GenesisConsole>, IContentSniffer
 {
     public List<string> Extensions { get; set; } = ["md", "gen", "smd"];
+
+    /// <summary>
+    /// Not a ROM: shorter than the header, or text (a Markdown ".md" file) without a SEGA header. A dump without the
+    /// header is still taken: it starts with the 68000's vectors, which are binary.
+    /// </summary>
+    public bool CanParse(string path, ReadOnlySpan<byte> header)
+    {
+        if (header.Length < 0x200) return false;
+        // Copier-headered and SMD dumps start with a binary 512-byte header, so the text check covers them too.
+        return GenesisFormat.HasSegaHeader(header) || !LooksLikeText(header[..0x200]);
+    }
+
+    // Printable ASCII, tabs and line breaks, or UTF-8 (bytes of 0x80 and up): what a text file is made of.
+    private static bool LooksLikeText(ReadOnlySpan<byte> data)
+    {
+        foreach (var b in data)
+            if (b < 0x20 && b is not (0x09 or 0x0A or 0x0D)) return false;
+        return true;
+    }
 
     public Task<List<Rom>> ProcessFile(string path)
     {

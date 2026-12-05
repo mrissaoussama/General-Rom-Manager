@@ -18,7 +18,10 @@
       "Size": 63504,
       "NumberOfPlayers": 0,
       "IsDemo": false,
-      "IsFolderFormat": false
+      "IsFolderFormat": false,
+      "CompanionFiles": [
+        "Game (Track 01).bin"
+      ]
     }
   }
 ]

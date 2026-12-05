@@ -88,7 +88,7 @@ public class SwitchRomNSPXCIParser : IRomParser<SwitchConsole>, IHasRequirements
 
     public SwitchRomNSPXCIParser()
     {
-        Extensions = ["xci", "nsp", "nsz"];
+        Extensions = ["xci", "nsp", "nsz", "xcz"];
     }
 
     public Task<List<Rom>> ProcessFile(string path)
@@ -103,7 +103,10 @@ public class SwitchRomNSPXCIParser : IRomParser<SwitchConsole>, IHasRequirements
         List<Rom> roms = [];
         try
         {
-            using var storage = new LocalStorage(path, FileAccess.Read);
+            // A split game (Game.xc0, Game.nsp/00 …) is read through all its parts.
+            using IStorage storage = SplitFile.HasMoreParts(path)
+                ? new StreamStorage(SplitFile.OpenRead(path), false)
+                : new LocalStorage(path, FileAccess.Read);
             using IFileSystem? fs = IsXCI(path) ? OpenXciSecure(storage, keyset) : OpenNsp(storage, keyset);
             if (fs is not null)
             {
@@ -111,8 +114,8 @@ public class SwitchRomNSPXCIParser : IRomParser<SwitchConsole>, IHasRequirements
                 if (roms.Count == 0)
                     AddIdsFromNcaHeaders(fs, keyset, path, roms);
             }
-            // NSZ program data is in .ncz files LibHac doesn't count; the file size is closer to the truth.
-            if (path.EndsWith(".nsz", StringComparison.OrdinalIgnoreCase))
+            // NSZ/XCZ program data is in .ncz files LibHac doesn't count; the file size is closer to the truth.
+            if (SplitFile.ExtensionOf(path) is "nsz" or "xcz")
                 foreach (var rom in roms) rom.Size = FileUtils.GetFileSize(path);
         }
         catch (Exception ex)
@@ -191,10 +194,12 @@ public class SwitchRomNSPXCIParser : IRomParser<SwitchConsole>, IHasRequirements
         }
     }
 
-    // Fallback when metadata can't be decrypted: title IDs from NCA headers only (header key suffices).
+    // Fallback when metadata can't be decrypted: title IDs from NCA headers only (header key suffices). An .ncz (NSZ/XCZ)
+    // keeps the NCA's header as it was, so it is read the same way.
     private static void AddIdsFromNcaHeaders(IFileSystem fs, KeySet keyset, string path, List<Rom> roms)
     {
-        foreach (DirectoryEntryEx entry in fs.EnumerateEntries("/", "*.nca"))
+        foreach (DirectoryEntryEx entry in fs.EnumerateEntries("/", "*.nc?")
+                     .Where(e => e.Name.EndsWith(".nca", StringComparison.OrdinalIgnoreCase) || e.Name.EndsWith(".ncz", StringComparison.OrdinalIgnoreCase)))
         {
             try
             {
@@ -217,8 +222,8 @@ public class SwitchRomNSPXCIParser : IRomParser<SwitchConsole>, IHasRequirements
 
     private static bool IsXCI(string path)
     {
-        string extension = System.IO.Path.GetExtension(path);
-        return string.Equals(extension, ".xci", StringComparison.OrdinalIgnoreCase);
+        // .xcz: an XCI whose NCAs are compressed (.ncz); the card layout is the same.
+        return SplitFile.ExtensionOf(path) is "xci" or "xcz";
     }
 
     // Titlekey-encrypted NSPs carry their key in a .tik; without it every NCA fails to open.

@@ -149,6 +149,42 @@ public sealed class LibraryScannerTests : IDisposable
     }
 
     [Fact]
+    public async Task ScanAsync_MarksTheDiscsAPlaylistLists_WithoutParsingThePlaylist()
+    {
+        File.WriteAllText(Path.Combine(_root, "G (Disc 1).nsp"), "1");
+        File.WriteAllText(Path.Combine(_root, "G (Disc 2).nsp"), "2");
+        File.WriteAllText(Path.Combine(_root, "Solo.nsp"), "s");
+        var playlist = Path.Combine(_root, "G.m3u");
+        File.WriteAllText(playlist, "G (Disc 1).nsp\nG (Disc 2).nsp\n");
+        var scanner = new LibraryScanner(_db);
+        var ct = TestContext.Current.CancellationToken;
+
+        var roms = await scanner.ScanAsync(_manager, "Switch", _root, ct: ct);
+
+        roms.Should().HaveCount(3);
+        roms.Where(r => r.Playlist is not null).Select(r => r.TitleID).Should().BeEquivalentTo(["G (Disc 1)", "G (Disc 2)"]);
+        roms.Where(r => r.Playlist is not null).Should().AllSatisfy(r => r.Playlist.Should().Be(playlist));
+        scanner.Unrecognized.Should().BeEmpty();
+
+        // Served from the cache, the discs are still marked.
+        (await scanner.ScanAsync(_manager, "Switch", _root, ct: ct)).Count(r => r.Playlist is not null).Should().Be(2);
+    }
+
+    [Fact]
+    public async Task ScanAsync_ParsesASplitGameOnce_AsBigAsAllItsParts()
+    {
+        File.WriteAllText(Path.Combine(_root, "Big.nsp.0"), "1234");
+        File.WriteAllText(Path.Combine(_root, "Big.nsp.1"), "56");
+
+        var roms = await new LibraryScanner(_db).ScanAsync(_manager, "Switch", _root, ct: TestContext.Current.CancellationToken);
+
+        var rom = roms.Should().ContainSingle().Subject;
+        rom.Path.Should().EndWith("Big.nsp.0");
+        rom.Size.Should().Be(6);
+        _parser.Calls.Should().Be(1);
+    }
+
+    [Fact]
     public async Task ScanAsync_ReportsFilesThatProduceNoRoms()
     {
         var manager = new ConsoleManager<SwitchConsole>(new RomParserExecutor<SwitchConsole>([new EmptyParser()]));

@@ -74,7 +74,7 @@ Builds are not code-signed yet, so Windows SmartScreen and macOS Gatekeeper will
 To build from source you need the .NET 10 SDK:
 
 ```sh
-dotnet run --project AvaloniaApplication1/AvaloniaUI.Desktop
+dotnet run --project RomManager.UI/AvaloniaUI.Desktop
 ```
 
 ## Setup
@@ -92,7 +92,7 @@ dotnet run --project AvaloniaApplication1/AvaloniaUI.Desktop
 
 Data (database, cache, logs) goes to `%AppData%/GeneralRomManager` unless `GlobalPaths.BaseDirectory` is set.
 Your choices are saved to `settings.json` in the same folder (or next to the executable, if one is there).
-Developers can keep personal paths in `AvaloniaApplication1/AvaloniaUI/config.local.json` (git-ignored).
+Developers can keep personal paths in `RomManager.UI/AvaloniaUI/config.local.json` (git-ignored).
 
 ## Documentation
 

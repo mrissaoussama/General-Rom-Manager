@@ -59,49 +59,90 @@ public sealed class RomMover
         var romList = roms?.Where(r => !string.IsNullOrEmpty(r.Path)).ToList();
         if (romList is null || romList.Count == 0) return results;
 
-        // Folder-format roms (Wii U, PS3, Xbox) move as their whole folder; roms sharing a file or folder move once.
-        var units = romList.GroupBy(UnitPath, FileUtils.PathComparer).ToList();
+        // Folder-format roms (Wii U, PS3, Xbox) move as their whole folder; roms sharing a file or folder move once. A rom
+        // inside a folder that moves (a PS3 game's .pkg next to its PS3_GAME) goes with it, not after it on its own.
+        var units = Nest(romList.GroupBy(UnitPath, FileUtils.PathComparer)
+            .Select(g => (Path: g.Key, Roms: g.ToList())).ToList());
 
         // Infer common source root from the units' parent directories when not supplied
         string sourceRoot = commonSourceRoot
-            ?? FindCommonRoot(units.Select(u => Path.GetDirectoryName(u.Key)!));
-
-        // Validate disk space (skip in dry-run)
-        if (!dryRun && !HasEnoughSpace(_targetRoot, units.Select(u => u.Key)))
-        {
-            _logger?.LogError("Not enough disk space at '{Target}'", _targetRoot);
-            return results;
-        }
+            ?? FindCommonRoot(units.Select(u => Path.GetDirectoryName(Path.GetFullPath(u.Path)) ?? u.Path));
 
         if (!dryRun)
         {
+            // A folder that cannot be made fails every unit, so the operation reports it instead of "Done: 0 moved".
             try { Directory.CreateDirectory(_targetRoot); }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
             {
-                _logger?.LogError(ex, "Cannot create target directory '{Target}'", _targetRoot);
-                return results;
+                var error = $"Cannot create '{_targetRoot}': {ex.Message}";
+                _logger?.LogError("{Error}", error);
+                return [.. units.Select(u => new MoveResult(u.Path, _targetRoot, false, false, error))];
             }
         }
 
+        var full = 0;
         foreach (var unit in units)
         {
             ct.ThrowIfCancellationRequested();
-            results.Add(Directory.Exists(unit.Key)
-                ? MoveFolder(unit.Key, [.. unit], sourceRoot, dryRun, ct)
-                : MoveOne(unit.First(), sourceRoot, dryRun, [.. unit.Skip(1)]));
+            // Free space is checked per game: what fits moves, the rest stays and says why (a reserve is kept so the
+            // drive never fills up).
+            if (!dryRun && SpaceShortfall(_targetRoot, RomUtils.GetRomFiles(unit.Roms[0])) is { } shortfall)
+            {
+                full++;
+                results.Add(new MoveResult(unit.Path, _targetRoot, false, false, shortfall));
+                continue;
+            }
+            results.Add(Directory.Exists(unit.Path)
+                ? MoveFolder(unit.Path, unit.Roms, sourceRoot, dryRun, ct)
+                : MoveOne(unit.Roms[0], sourceRoot, dryRun, [.. unit.Roms.Skip(1)]));
         }
+        if (full > 0) _logger?.LogWarning("{Count} item(s) not moved: not enough free space at '{Target}'", full, _targetRoot);
 
         return results;
+    }
+
+    // Units inside a folder unit join it: their roms' paths follow the folder.
+    private static List<(string Path, List<Rom> Roms)> Nest(List<(string Path, List<Rom> Roms)> units)
+    {
+        var folders = units.Where(u => Directory.Exists(u.Path))
+            .Select(u => (Prefix: Volumes.WithSeparator(Path.GetFullPath(u.Path)), Unit: u))
+            .OrderBy(f => f.Prefix.Length).ToList();
+        if (folders.Count == 0) return units;
+        var result = new List<(string Path, List<Rom> Roms)>();
+        foreach (var unit in units)
+        {
+            var full = Path.GetFullPath(unit.Path);
+            var owner = folders.FirstOrDefault(f => !ReferenceEquals(f.Unit.Roms, unit.Roms) && full.StartsWith(f.Prefix, FileUtils.PathComparison));
+            if (owner.Unit.Roms is { } roms) roms.AddRange(unit.Roms);
+            else result.Add(unit);
+        }
+        return result;
     }
 
     private static string UnitPath(Rom rom) =>
         rom.IsFolderFormat ? RomUtils.GetRomBaseFolder(rom) : rom.Path!;
 
+    /// <summary>
+    /// <paramref name="path"/> relative to <paramref name="root"/>, or just its name when it is not under the root
+    /// (another drive, or a relative path that would climb out with <c>..</c>).
+    /// </summary>
+    internal static string RelativeUnder(string root, string path)
+    {
+        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+        if (string.IsNullOrEmpty(root)) return name;
+        string relative;
+        try { relative = Path.GetRelativePath(root, path); }
+        catch (ArgumentException) { return name; }
+        if (relative == "." || relative == ".." || Path.IsPathRooted(relative)
+            || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            || relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal))
+            return name;
+        return relative;
+    }
+
     private MoveResult MoveFolder(string folder, IReadOnlyList<Rom> roms, string sourceRoot, bool dryRun, CancellationToken ct)
     {
-        string relative;
-        try { relative = Path.GetRelativePath(sourceRoot, folder); }
-        catch { relative = Path.GetFileName(folder); }
+        var relative = RelativeUnder(sourceRoot, folder);
         var dest = Path.Combine(_targetRoot, relative);
         if (string.Equals(Path.GetFullPath(folder), Path.GetFullPath(dest), FileUtils.PathComparison))
             return new MoveResult(folder, dest, true, dryRun);
@@ -119,7 +160,7 @@ public sealed class RomMover
             _logger?.LogInformation("Moved folder '{Folder}' → '{Dest}'", folder, dest);
             return new MoveResult(folder, dest, true, false);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger?.LogError(ex, "Failed to move folder '{Src}'", folder);
             return new MoveResult(folder, dest, false, false, ex.Message);
@@ -127,59 +168,86 @@ public sealed class RomMover
     }
 
     /// <summary>
-    /// Same volume: a rename. Across volumes: copy every file, check each copy's length, and only then delete
-    /// the source. A failed copy removes the partial destination and leaves the source untouched.
+    /// Same volume: a rename (if a locked file makes it fail, the source stays whole). Across volumes: copy every
+    /// file, check each copy's length, and only then delete the source. A failed copy removes only what it created
+    /// and leaves the source untouched. <paramref name="dest"/> must not exist.
     /// </summary>
     public static void MoveDirectoryVerified(string source, string dest, CancellationToken ct = default)
     {
-        if (string.Equals(Path.GetPathRoot(Path.GetFullPath(source)), Path.GetPathRoot(Path.GetFullPath(dest)), StringComparison.OrdinalIgnoreCase))
+        if (Directory.Exists(dest) || File.Exists(dest))
+            throw new IOException($"'{dest}' already exists");
+        if (FileUtils.IsSameVolume(source, dest))
         {
-            // On Unix every path shares the root "/", so a rename can still cross devices; copy then.
-            try
-            {
-                Directory.Move(source, dest);
-                return;
-            }
-            catch (IOException) when (Directory.Exists(source) && !Directory.Exists(dest)) { }
+            Directory.Move(source, dest);
+            return;
         }
+        CopyDirectoryVerified(source, dest, ct);
+        Directory.Delete(source, recursive: true);
+    }
+
+    /// <summary>
+    /// Copies a folder (empty sub-folders included) and checks each copy's length. <paramref name="dest"/> must not
+    /// exist. On failure or cancellation, deletes only the files and folders this call created, then rethrows.
+    /// </summary>
+    public static void CopyDirectoryVerified(string source, string dest, CancellationToken ct = default)
+    {
+        if (Directory.Exists(dest) || File.Exists(dest))
+            throw new IOException($"'{dest}' already exists");
+        var createdFiles = new List<string>();
+        var createdDirs = new List<string>();
         try
         {
+            CreateTracked(dest, createdDirs);
             foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
             {
                 ct.ThrowIfCancellationRequested();
                 var target = Path.Combine(dest, Path.GetRelativePath(source, file));
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                CreateTracked(Path.GetDirectoryName(target)!, createdDirs);
                 File.Copy(file, target, overwrite: false);
+                createdFiles.Add(target);
                 if (new FileInfo(target).Length != new FileInfo(file).Length)
                     throw new IOException($"Copy of '{file}' is incomplete");
             }
             foreach (var dir in Directory.EnumerateDirectories(source, "*", SearchOption.AllDirectories))
-                Directory.CreateDirectory(Path.Combine(dest, Path.GetRelativePath(source, dir)));
+                CreateTracked(Path.Combine(dest, Path.GetRelativePath(source, dir)), createdDirs);
         }
         catch
         {
-            try { if (Directory.Exists(dest)) Directory.Delete(dest, recursive: true); } catch { /* keep the error below */ }
+            RemoveCreated(createdFiles, createdDirs);
             throw;
         }
-        Directory.Delete(source, recursive: true);
+    }
+
+    /// <summary>Deletes the given files, then the given folders deepest first; a folder that is not empty stays.</summary>
+    internal static void RemoveCreated(IEnumerable<string> files, IEnumerable<string> dirs)
+    {
+        foreach (var file in files)
+            try { File.Delete(file); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        foreach (var dir in dirs.OrderByDescending(d => d.Length))
+            try { Directory.Delete(dir, recursive: false); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
+    /// <summary>Creates a folder and its missing parents, adding the ones that did not exist to <paramref name="created"/>.</summary>
+    internal static void CreateTracked(string dir, List<string> created)
+    {
+        var missing = new Stack<string>();
+        for (var d = dir; !string.IsNullOrEmpty(d) && !Directory.Exists(d); d = Path.GetDirectoryName(d))
+            missing.Push(d);
+        foreach (var d in missing)
+        {
+            Directory.CreateDirectory(d);
+            created.Add(d);
+        }
     }
 
     private MoveResult MoveOne(Rom rom, string sourceRoot, bool dryRun, IReadOnlyList<Rom>? sameFile = null)
     {
         string src = rom.Path!;
 
-        // Compute relative path from source root → preserve structure
-        string relative;
-        try
-        {
-            relative = Path.GetRelativePath(sourceRoot, src);
-        }
-        catch
-        {
-            relative = Path.GetFileName(src);
-        }
-
-        string dest = Path.Combine(_targetRoot, relative);
+        // Relative path from the source root, to preserve the structure
+        string dest = Path.Combine(_targetRoot, RelativeUnder(sourceRoot, src));
         dest = GetUniqueDestPath(dest, src);
 
         if (dryRun)
@@ -191,14 +259,14 @@ public sealed class RomMover
 
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-            File.Move(src, dest);
+            // A .cue/.gdi set moves with its tracks, or not at all.
+            MoveFileSet(PlanSetMove(rom, dest));
             rom.Path = dest;
             foreach (var other in sameFile ?? []) other.Path = dest;
             _logger?.LogInformation("Moved '{File}' → '{Dest}'", Path.GetFileName(src), dest);
             return new MoveResult(src, dest, true, false);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger?.LogError(ex, "Failed to move '{Src}'", src);
             return new MoveResult(src, dest, false, false, ex.Message);
@@ -206,6 +274,62 @@ public sealed class RomMover
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// The moves that take <paramref name="rom"/>'s file to <paramref name="destination"/>: the file first, then the
+    /// tracks its sheet references (<see cref="RomUtils.GetMovableCompanions"/>), keeping their path relative to the
+    /// sheet. Tracks that are not on disk are left out.
+    /// </summary>
+    public static List<(string From, string To)> PlanSetMove(Rom rom, string destination)
+    {
+        var moves = new List<(string, string)> { (rom.Path!, destination) };
+        var destDir = Path.GetDirectoryName(destination)!;
+        foreach (var (file, relative) in RomUtils.GetMovableCompanions(rom))
+        {
+            if (File.Exists(file)) moves.Add((file, Path.Combine(destDir, relative)));
+            else AppLog.Warn($"[Move] {rom.Path}: track '{relative}' is missing; moving the rest of the set.");
+        }
+        return moves;
+    }
+
+    /// <summary>
+    /// Moves files as one unit. Every destination is checked first (none may exist); if a move fails part way, the
+    /// files already moved go back and the folders this call created are removed, then the error is rethrown.
+    /// </summary>
+    public static void MoveFileSet(IReadOnlyList<(string From, string To)> moves)
+    {
+        // A case-only rename ("game.bin" → "Game.bin") finds its own file: that is no collision.
+        foreach (var (from, to) in moves)
+            if (!string.Equals(from, to, FileUtils.PathComparison) && (File.Exists(to) || Directory.Exists(to)))
+                throw new IOException($"'{to}' already exists");
+        if (moves.Select(m => m.To).Distinct(FileUtils.PathComparer).Count() != moves.Count)
+            throw new IOException("Two files of the set would get the same name");
+        var done = new List<(string From, string To)>();
+        var createdDirs = new List<string>();
+        try
+        {
+            foreach (var (from, to) in moves)
+            {
+                if (string.Equals(from, to, StringComparison.Ordinal)) continue;
+                CreateTracked(Path.GetDirectoryName(to)!, createdDirs);
+                File.Move(from, to);
+                done.Add((from, to));
+            }
+        }
+        catch
+        {
+            for (int i = done.Count - 1; i >= 0; i--)
+            {
+                try { File.Move(done[i].To, done[i].From); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    AppLog.Error($"[Move] Could not put '{done[i].To}' back to '{done[i].From}': {ex.Message}");
+                }
+            }
+            RemoveCreated([], createdDirs);
+            throw;
+        }
+    }
 
     private static string GetUniqueDestPath(string dest, string sourcePath)
     {
@@ -225,40 +349,56 @@ public sealed class RomMover
         static bool Exists(string path) => File.Exists(path) || Directory.Exists(path);
     }
 
-    private static string FindCommonRoot(IEnumerable<string> paths)
+    /// <summary>
+    /// The deepest folder that contains every path, with a trailing separator (<c>C:\</c>, <c>/</c>), or "" when
+    /// they share none (different drives).
+    /// </summary>
+    internal static string FindCommonRoot(IEnumerable<string> paths)
     {
-        string? common = null;
+        string[]? common = null;
         foreach (var p in paths)
         {
-            if (common == null) { common = p; continue; }
-            var parts1 = common.Split(Path.DirectorySeparatorChar);
-            var parts2 = p.Split(Path.DirectorySeparatorChar);
+            var parts = Path.GetFullPath(p).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                .Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (common == null) { common = parts; continue; }
             int i = 0;
-            while (i < parts1.Length && i < parts2.Length &&
-                   string.Equals(parts1[i], parts2[i], FileUtils.PathComparison)) i++;
-            common = string.Join(Path.DirectorySeparatorChar, parts1[..i]);
+            while (i < common.Length && i < parts.Length &&
+                   string.Equals(common[i], parts[i], FileUtils.PathComparison)) i++;
+            common = common[..i];
         }
-        return common ?? "";
+        if (common is null or { Length: 0 }) return "";
+        return string.Join(Path.DirectorySeparatorChar, common) + Path.DirectorySeparatorChar;
     }
 
-    private static bool HasEnoughSpace(string targetRoot, IEnumerable<string> units)
+    // Free space on the target's volume for the units not already on it (a rename needs none).
+    /// <summary>Free space kept on the target drive: 2% of it, at least 10 GB (the library's database may live there).</summary>
+    internal static long Reserve(long driveSize) => Math.Max(10L * 1024 * 1024 * 1024, driveSize / 50);
+
+    // Why the files do not fit on the target drive (null when they do, are on it already, or it cannot be told).
+    private static string? SpaceShortfall(string targetRoot, IEnumerable<string> files)
     {
         try
         {
-            string root = Path.GetPathRoot(targetRoot) ?? targetRoot;
-            var drive = new DriveInfo(root);
-            long needed = units.Sum(u =>
+            var volume = FileUtils.VolumeRoot(targetRoot);
+            if (string.IsNullOrEmpty(volume)) return null;
+            long needed = files.Where(f => !FileUtils.IsSameVolume(f, targetRoot)).Sum(f =>
             {
                 try
                 {
-                    return Directory.Exists(u)
-                        ? Directory.EnumerateFiles(u, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length)
-                        : new FileInfo(u).Length;
+                    return Directory.Exists(f) ? FileUtils.GetDirectorySize(f) : new FileInfo(f).Length;
                 }
-                catch { return 0L; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return 0L; }
             });
-            return drive.AvailableFreeSpace > needed;
+            if (needed == 0) return null;
+            var drive = new DriveInfo(volume);
+            var usable = drive.AvailableFreeSpace - Reserve(drive.TotalSize);
+            return usable >= needed ? null
+                : $"Not enough free space at '{targetRoot}': needs {FileUtils.FormatFileSize(needed)}, "
+                  + $"{FileUtils.FormatFileSize(Math.Max(0, usable))} usable ({FileUtils.FormatFileSize(Reserve(drive.TotalSize))} kept free)";
         }
-        catch { return true; /* assume ok if detection fails */ }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null; // assume ok if detection fails
+        }
     }
 }

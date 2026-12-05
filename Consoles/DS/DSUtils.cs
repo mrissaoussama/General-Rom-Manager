@@ -4,27 +4,6 @@ namespace RomManagerShared.DS;
 
 public static class DSUtils
 {
-    private static readonly string[] Extensions = ["nds"];
-    private const int NintendoLogoOffset = 0xC0;
-    public static bool IsDSRom(string filePath, bool checkExtensionOnly = false)
-    {
-        string fileName = Path.GetFileName(filePath);
-        string extension = fileName[(fileName.LastIndexOf(".") + 1)..];
-        if (!Extensions.Contains(extension) && checkExtensionOnly == true)
-        {
-            return false;
-        }
-        byte[] buf = new byte[NintendoLogoOffset + NintendoLogo.GameBoyAdvance.Length];
-        using (FileStream fileStream = new(filePath, FileMode.Open, FileAccess.Read))
-        {
-            int readBytes = fileStream.Read(buf, 0, buf.Length);
-            if (readBytes != NintendoLogoOffset + NintendoLogo.GameBoyAdvance.Length)
-            {
-                return false;
-            }
-        }
-        return BinUtils.CompareBytes(buf, NintendoLogo.GameBoyAdvance);
-    }
     public static string GetGameType(char firstCharacter)
     {
         return firstCharacter switch
@@ -41,92 +20,11 @@ public static class DSUtils
             _ => "Unknown category",
         };
     }
+
+    /// <summary>Region and language from the game code's last letter (shared Nintendo table).</summary>
     public static void GetRegionAndLanguage(Rom DSrom)
     {
-        if (DSrom.TitleID is not { Length: >= 4 }) return;
-        char lastCharacter = DSrom.TitleID[3];
-        switch (lastCharacter)
-        {
-            case 'J':
-                DSrom.AddRegion(Region.Japan);
-                DSrom.AddLanguage(Language.Japanese);
-                break;
-            case 'P':
-                DSrom.AddRegion(Region.Europe);
-                break;
-            case 'F':
-                DSrom.AddRegion(Region.France);
-                DSrom.AddLanguage(Language.French);
-                break;
-            case 'S':
-                DSrom.AddRegion(Region.Spain);
-                DSrom.AddLanguage(Language.Spanish);
-                break;
-            case 'E':
-                DSrom.AddRegion(Region.USA);
-                DSrom.AddLanguage(Language.English);
-                break;
-            case 'D':
-                DSrom.AddRegion(Region.Germany);
-                DSrom.AddLanguage(Language.German);
-                break;
-            case 'I':
-                DSrom.AddRegion(Region.Italy);
-                DSrom.AddLanguage(Language.Italian);
-                break;
-            case 'A':
-                DSrom.AddRegion(Region.Asia);
-                break;
-            case 'B':
-                DSrom.AddRegion(Region.Unknown);
-                break;
-            case 'C':
-                DSrom.AddRegion(Region.China);
-                DSrom.AddLanguage(Language.Chinese);
-                break;
-            case 'K':
-                DSrom.AddRegion(Region.Korea);
-                DSrom.AddLanguage(Language.Korean);
-                break;
-            case 'M':
-                DSrom.AddRegion(Region.Sweden);
-                DSrom.AddLanguage(Language.Swedish);
-                break;
-            case 'Q':
-                DSrom.AddRegion(Region.Denmark);
-                DSrom.AddLanguage(Language.Danish);
-                break;
-            case 'U':
-                DSrom.AddRegion(Region.Australia);
-                break;
-            case 'N':
-                DSrom.AddRegion(Region.Norwegia);
-                DSrom.AddLanguage(Language.Norwegian);
-                break;
-            case 'R':
-                DSrom.AddRegion(Region.Russia);
-                DSrom.AddLanguage(Language.Russian);
-                break;
-            case 'V':
-                DSrom.AddRegion(Region.Australia);
-                DSrom.AddRegion(Region.Europe);
-                break;
-            case 'W':
-            case 'X':
-            case 'Y':
-            case 'Z':
-                DSrom.AddRegion(Region.Europe);
-                break;
-            case 'L':
-                DSrom.AddLanguage(Language.English);
-                break;
-            case 'T':
-                DSrom.AddRegion(Region.USA);
-                DSrom.AddRegion(Region.Australia);
-                DSrom.AddLanguage(Language.English);
-                break;
-            default:
-                break;
-        }
+        if (DSrom.TitleID is not { Length: >= 4 } code) return;
+        NintendoGameCode.Apply(DSrom, code[..4]);
     }
 }

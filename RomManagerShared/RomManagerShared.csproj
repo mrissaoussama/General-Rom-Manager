@@ -12,6 +12,7 @@
   <ItemGroup>
     <PackageReference Include="CHDSharp" />
     <PackageReference Include="Ryujinx.LibHac" />
+    <PackageReference Include="SharpCompress" />
     <ProjectReference Include="..\SkyEditor.IO\SkyEditor.IO.csproj" />
     <ProjectReference Include="..\RomManager.Abstractions\RomManager.Abstractions.csproj" />
   </ItemGroup>

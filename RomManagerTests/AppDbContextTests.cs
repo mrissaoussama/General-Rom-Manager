@@ -31,7 +31,7 @@ public class AppDbContextTests
     {
         using var db = CreateInMemory(Guid.NewGuid().ToString());
         db.Model.GetEntityTypes().Select(e => e.ClrType.Name).Should()
-            .BeEquivalentTo(["RomHash", "RomHashProperty", "LibraryFile", "RomMetadataOverride"]);
+            .BeEquivalentTo(["RomHash", "RomHashProperty", "LibraryFile", "RomMetadataOverride", "LibraryVolume"]);
     }
 
     [Fact]

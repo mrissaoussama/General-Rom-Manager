@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Logging;
 using RomManagerShared.Base;
 
-[assembly: PluginApiVersion(PluginApi.Version)]
+[assembly: PluginApiVersion(PluginApi.Version, PluginApi.Minor)]
 
 namespace MyPlugin;
 

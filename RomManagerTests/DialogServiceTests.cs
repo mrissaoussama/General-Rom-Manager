@@ -174,7 +174,7 @@ public sealed class DialogServiceTests : IDisposable
 
         _dialogs.Asked.Should().Equal("1G1R");
         var op = queue.Operations.Should().ContainSingle().Subject;
-        for (int i = 0; i < 200 && !op.IsFinished; i++) await Task.Delay(20, TestContext.Current.CancellationToken);
+        await TestWait.Finished(op);
         File.Exists(Path.Combine(_dir, "others", "Tetris (Japan).gb")).Should().BeTrue();
         File.Exists(usa.Path).Should().BeTrue();
     }

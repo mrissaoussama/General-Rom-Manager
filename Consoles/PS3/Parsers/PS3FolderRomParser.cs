@@ -1,49 +1,36 @@
 using RomManagerShared.Base;
 using RomManagerShared.Interfaces;
-using RomManagerShared.PS3;
 using RomManagerShared.Utils;
 
 namespace RomManagerShared.PS3.Parsers;
 
+/// <summary>Extracted games: <c>PS3_GAME/PARAM.SFO</c> (disc) or <c>game/&lt;TitleID&gt;/PARAM.SFO</c> (HDD/RPCS3).</summary>
 public class PS3FolderRomParser : IRomParser<PS3Console>
 {
-    public PS3FolderRomParser()
-    {
-        Extensions = ["sfo"];
+    public List<string> Extensions { get; set; } = ["sfo"];
 
-    }
-    public List<string> Extensions { get; set; }
-    //string[] gameCategories = { "AC", "GC", "GDC" };
     public Task<List<Rom>> ProcessFile(string path)
     {
         List<Rom> list = [];
-        if (Path.GetExtension(path).Equals(".sfo", StringComparison.OrdinalIgnoreCase))
+        try
         {
-            try
+            byte[] data;
+            using (var stream = FileUtils.OpenRead(path))
             {
-                using FileStream fileStream = new(path, FileMode.Open, FileAccess.Read);
-                using MemoryStream memoryStream = new();
-                fileStream.Seek(0, SeekOrigin.Begin);
-                fileStream.CopyTo(memoryStream);
-                var sfodata = memoryStream.ToArray();
-                if (PS3Utils.IsPS3SFO(memoryStream))
-                {
-                    Rom? vitarom = PS3SFOReader.ParseSFO(sfodata);
-                    if (vitarom is not null)
-                    {
-                        vitarom.IsFolderFormat = true;
-                        vitarom.Path = path;
-                        list.Add(vitarom);
-                    }
-                }
+                data = new byte[stream.Length];
+                stream.ReadExactly(data);
             }
-            catch (Exception ex)
+            if (PS3Utils.IsPS3SFO(data) && PS3SFOReader.ParseSFO(data) is { } rom)
             {
-                AppLog.Warn(ex.Message);
-
+                rom.IsFolderFormat = true;
+                rom.Path = path;
+                list.Add(rom);
             }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warn($"{path}: {ex.Message}");
         }
         return Task.FromResult(list);
     }
-
 }

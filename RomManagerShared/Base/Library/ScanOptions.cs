@@ -12,9 +12,12 @@ public sealed record ScanOptions(int MaxParallelism, IReadOnlyList<string> Exclu
 
     public static ScanOptions Default { get; } = new(DefaultParallelism, []);
 
-    /// <summary>Options for <paramref name="root"/>: one file at a time on network drives unless set.</summary>
+    /// <summary>
+    /// Options for <paramref name="root"/>. Network drives use the same default: reading headers over a share is
+    /// waiting on round trips, which overlap.
+    /// </summary>
     public static ScanOptions For(string root, int? parallelism, IEnumerable<string>? excludedFolders) =>
-        new(Math.Clamp(parallelism ?? (LibraryWatcher.IsNetworkPath(root) ? 1 : DefaultParallelism), 1, 32),
+        new(Math.Clamp(parallelism ?? DefaultParallelism, 1, 32),
             [.. (excludedFolders ?? []).Select(Normalize).Where(e => e.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)]);
 
     public bool IsExcluded(string root, string file)

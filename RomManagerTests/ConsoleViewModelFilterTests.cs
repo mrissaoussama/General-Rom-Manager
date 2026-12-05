@@ -86,6 +86,7 @@ public class ConsoleViewModelFilterTests
         vm.DuplicatesOnly = false;
 
         vm.SearchText = "bet";
+        vm.ApplySearch(); // the box is debounced
         Shown(vm).Should().Equal("Beta");
     }
 
@@ -99,5 +100,28 @@ public class ConsoleViewModelFilterTests
 
         vm.FormatFilter.Should().Be("All");
         Shown(vm).Should().Equal("Alpha");
+    }
+
+    [Fact]
+    public void Grouping_PutsThePlaylistsDiscsUnderTheGame()
+    {
+        var vm = new TestConsoleViewModel();
+        var playlist = Rom("Quest.m3u");
+        var disc1 = Game("SLUS-1", "Quest (Disc 1)", Rom("Quest (Disc 1).cue"));
+        var disc2 = Game("SLUS-2", "Quest (Disc 2)", Rom("Quest (Disc 2).cue"));
+        disc1.Playlist = disc2.Playlist = playlist;
+        vm.Show(disc2, disc1, Game("X", "Other", Rom("Other.cue")));
+
+        vm.Roms.Select(vm.GroupKeyOf).Should().Equal("Quest", "Quest", "Other");
+    }
+
+    [Fact]
+    public void Grouping_PutsTaggedDiscsUnderTheGame_WithoutAPlaylist()
+    {
+        var vm = new TestConsoleViewModel();
+        vm.Show(Game("SLUS-1", "Saga (Disc 1)", Rom("s1.cue")), Game("SLUS-2", "Saga (Disc 2)", Rom("s2.cue")));
+
+        vm.Roms.Select(vm.GroupKeyOf).Should().Equal("Saga", "Saga");
+        vm.DuplicateCount.Should().Be(0);
     }
 }

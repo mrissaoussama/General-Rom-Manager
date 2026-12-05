@@ -370,8 +370,8 @@ tools/ParserHarness/paths.json
 output.txt
 es.exe
 *.DotSettings.user
-AvaloniaApplication1/AvaloniaUI.Desktop/*.txt
-AvaloniaApplication1/AvaloniaUI.Desktop/*.json
+RomManager.UI/AvaloniaUI.Desktop/*.txt
+RomManager.UI/AvaloniaUI.Desktop/*.json
 !.vscode/settings.json
 tools/ParserHarness/*.snapshot.json
 

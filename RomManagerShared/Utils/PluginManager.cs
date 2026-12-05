@@ -3,211 +3,19 @@ using Microsoft.Extensions.Logging;
 using RomManagerShared.Base;
 using RomManagerShared.Base.Database;
 using RomManagerShared.Base.Library;
-using System.IO.Compression;
+using RomManagerShared.Configuration;
 using System.Reflection;
 using System.Runtime.Loader;
 
 namespace RomManagerShared.Utils;
 
 // ──────────────────────────────────────────────────────────────────────────────
-// Isolated load context — one per plugin DLL
-// ──────────────────────────────────────────────────────────────────────────────
-
-internal sealed class PluginLoadContext : AssemblyLoadContext
-{
-    private readonly AssemblyDependencyResolver _resolver;
-
-    public PluginLoadContext(string pluginPath) : base(isCollectible: true)
-    {
-        _resolver = new AssemblyDependencyResolver(pluginPath);
-    }
-
-    protected override Assembly? Load(AssemblyName assemblyName)
-    {
-        // Contract assemblies the host already loaded (RomManagerShared, logging, DI, Avalonia) must be shared:
-        // a second copy shipped next to the plugin would make its IPlugin a different type.
-        if (Default.Assemblies.Any(a => AssemblyName.ReferenceMatchesDefinition(assemblyName, a.GetName())))
-            return null;
-        var path = _resolver.ResolveAssemblyToPath(assemblyName);
-        return path is not null ? LoadFromAssemblyPath(path) : null;
-    }
-
-    protected override nint LoadUnmanagedDll(string unmanagedDllName)
-    {
-        var path = _resolver.ResolveUnmanagedDllToPath(unmanagedDllName);
-        return path is not null ? LoadUnmanagedDllFromPath(path) : base.LoadUnmanagedDll(unmanagedDllName);
-    }
-}
-
-// ──────────────────────────────────────────────────────────────────────────────
-// Default IPluginContext implementation
-// ──────────────────────────────────────────────────────────────────────────────
-
-internal sealed class DefaultPluginContext : IPluginContext, IDisposable
-{
-    private readonly IServiceScope _scope;
-    private readonly IPluginHost? _host;
-    private readonly string _pluginName;
-    // Copies handed to the plugin → the library's roms they were made from.
-    private readonly Dictionary<Rom, Rom> _originals = new(ReferenceEqualityComparer.Instance);
-    // Files the user picked in PickSaveFileAsync: writable without the FileSystem permission.
-    private readonly HashSet<string> _picked = new(FileUtils.PathComparer);
-    private readonly List<MetadataChange> _changes = [];
-
-    public DefaultPluginContext(
-        IServiceProvider rootProvider,
-        ILogger logger,
-        string pluginName,
-        IEnumerable<PluginPermission> granted,
-        string pluginDataDirectory,
-        string configFilePath,
-        IReadOnlyList<Rom> selectedRoms,
-        IPluginHost? host,
-        IReadOnlyDictionary<string, string>? settings = null,
-        IProgress<double>? progress = null,
-        ConsoleDescriptor? console = null)
-    {
-        ConsoleId = console?.Id ?? "";
-        ConsoleName = console?.DisplayName ?? "";
-        _scope = rootProvider.CreateScope();
-        _pluginName = pluginName;
-        Settings = settings ?? new Dictionary<string, string>();
-        GrantedPermissions = granted.ToHashSet();
-        Services = new PermissionFilteredServiceProvider(_scope.ServiceProvider, GrantedPermissions);
-        Logger = logger;
-        PluginDataDirectory = pluginDataDirectory;
-        ConfigFilePath = configFilePath;
-        _host = host;
-        Progress = progress ?? new Progress<double>();
-        var copies = new List<Rom>(selectedRoms.Count);
-        foreach (var rom in selectedRoms)
-        {
-            var copy = RomSnapshot.Deserialize(RomSnapshot.Serialize([rom])).FirstOrDefault() ?? rom;
-            _originals[copy] = rom;
-            copies.Add(copy);
-        }
-        SelectedRoms = copies;
-    }
-
-    /// <summary>Metadata written during this run, oldest first (for undo).</summary>
-    public IReadOnlyList<MetadataChange> Changes => _changes;
-
-    public IServiceProvider Services { get; }
-    public ILogger Logger { get; }
-    public string PluginDataDirectory { get; }
-    public string ConfigFilePath { get; }
-    public IReadOnlyList<Rom> SelectedRoms { get; }
-    public IReadOnlySet<PluginPermission> GrantedPermissions { get; }
-    public IReadOnlyDictionary<string, string> Settings { get; }
-    public IProgress<double> Progress { get; }
-    public string ConsoleId { get; }
-    public string ConsoleName { get; }
-
-    public Task ShowPluginUIAsync(object avaloniaControl, string title)
-        => _host?.ShowUIAsync(avaloniaControl, title) ?? Task.CompletedTask;
-
-    public Task ShowMessageAsync(string title, string message)
-        => _host?.ShowMessageAsync(title, message) ?? Task.CompletedTask;
-
-    public Task ShowTableAsync(string title, IReadOnlyList<string> columns, IReadOnlyList<IReadOnlyList<string>> rows)
-        => _host?.ShowTableAsync(title, columns, rows) ?? Task.CompletedTask;
-
-    public Task<bool> ConfirmAsync(string title, string message, string? confirmText = null)
-        => _host?.ConfirmAsync(title, message, confirmText) ?? Task.FromResult(false);
-
-    public async Task<string?> PickSaveFileAsync(string title, string suggestedName, string extension)
-    {
-        if (_host is null) return null;
-        var path = await _host.PickSaveFileAsync(title, suggestedName, extension.TrimStart('.'));
-        if (path is not null) _picked.Add(Path.GetFullPath(path));
-        return path;
-    }
-
-    public void OpenInBrowser(Uri url)
-    {
-        if (!url.IsAbsoluteUri || (url.Scheme != Uri.UriSchemeHttp && url.Scheme != Uri.UriSchemeHttps))
-            throw new ArgumentException("Only http and https addresses can be opened", nameof(url));
-        _host?.OpenInBrowser(url);
-    }
-
-    public async Task UpdateMetadataAsync(Rom rom, RomMetadata metadata, CancellationToken cancellationToken = default)
-    {
-        Demand(PluginPermission.LibraryMetadata);
-        if (metadata.IsEmpty) return;
-        var target = _originals.GetValueOrDefault(rom, rom);
-        var before = RomFields.Capture(target);
-        var store = new MetadataOverrideStore(_scope.ServiceProvider.GetRequiredService<AppDbContext>());
-        var (old, now) = await store.SetAsync(target, metadata, _pluginName, PluginManager.CoversDirectory(), cancellationToken);
-        if (!ReferenceEquals(target, rom)) MetadataOverrideStore.Apply(rom, now);
-        lock (_changes) _changes.Add(new MetadataChange(target, before, old, now));
-    }
-
-    private void Demand(PluginPermission permission)
-    {
-        if (!GrantedPermissions.Contains(permission))
-            throw new PluginPermissionException(_pluginName, permission);
-    }
-
-    public HttpClient CreateHttpClient()
-    {
-        Demand(PluginPermission.Network);
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd($"RomManager-Plugin/{PluginApi.Version}");
-        return client;
-    }
-
-    public Stream OpenFile(string path, FileMode mode, FileAccess access)
-    {
-        var full = Path.GetFullPath(path, PluginDataDirectory);
-        if (!IsInside(full, PluginDataDirectory) && !_picked.Contains(full)) Demand(PluginPermission.FileSystem);
-        if (access != FileAccess.Read) Directory.CreateDirectory(Path.GetDirectoryName(full)!);
-        return new FileStream(full, mode, access, access == FileAccess.Read ? FileShare.Read : FileShare.None);
-    }
-
-    public System.Diagnostics.Process? StartProcess(System.Diagnostics.ProcessStartInfo startInfo)
-    {
-        Demand(PluginPermission.ExternalProcess);
-        return System.Diagnostics.Process.Start(startInfo);
-    }
-
-    internal static bool IsInside(string fullPath, string folder)
-    {
-        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) + Path.DirectorySeparatorChar;
-        return fullPath.StartsWith(root, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
-    }
-
-    public void Dispose() => _scope.Dispose();
-}
-
-/// <summary>
-/// Hides services a plugin has no permission for: database types (EF contexts and
-/// <c>RomManagerShared.Base.Database</c>) need Database, HTTP types need Network.
-/// </summary>
-internal sealed class PermissionFilteredServiceProvider(IServiceProvider inner, IReadOnlySet<PluginPermission> granted)
-    : IServiceProvider
-{
-    public object? GetService(Type serviceType) =>
-        RequiredPermission(serviceType) is { } needed && !granted.Contains(needed) ? null : inner.GetService(serviceType);
-
-    internal static PluginPermission? RequiredPermission(Type type)
-    {
-        if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IEnumerable<>))
-            type = type.GetGenericArguments()[0];
-        if (typeof(Microsoft.EntityFrameworkCore.DbContext).IsAssignableFrom(type)
-            || type.Namespace?.StartsWith("RomManagerShared.Base.Database", StringComparison.Ordinal) == true
-            || type.Namespace?.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal) == true)
-            return PluginPermission.Database;
-        if (typeof(HttpClient).IsAssignableFrom(type) || type.Namespace == "System.Net.Http")
-            return PluginPermission.Network;
-        return null;
-    }
-}
-
-// ──────────────────────────────────────────────────────────────────────────────
 // PluginEntry — pairs a plugin instance with its isolated load context
 // ──────────────────────────────────────────────────────────────────────────────
 
-public sealed record PluginEntry(IPlugin Plugin, WeakReference<AssemblyLoadContext> LoadContext, string DllPath, bool Bundled = false);
+/// <param name="Id">The plugin's <see cref="PluginAttribute.Name"/> (equal to its <see cref="IPlugin.PluginName"/>).</param>
+public sealed record PluginEntry(IPlugin Plugin, WeakReference<AssemblyLoadContext> LoadContext, string DllPath, bool Bundled = false,
+    string Id = "");
 
 // ──────────────────────────────────────────────────────────────────────────────
 // PluginManager
@@ -216,12 +24,23 @@ public sealed record PluginEntry(IPlugin Plugin, WeakReference<AssemblyLoadConte
 /// <summary>A plugin DLL (or one plugin in it) that was not loaded, and why.</summary>
 public sealed record PluginLoadFailure(string DllPath, string? PluginName, string Reason);
 
-public sealed class PluginManager : IAsyncDisposable
+/// <summary>A plugin zip that was imported: its folder, and whether the app must restart to use it.</summary>
+/// <param name="RestartRequired">The plugin was loaded when it was imported: the new version is installed at the next start.</param>
+public sealed record PluginImportResult(string Name, string Folder, bool RestartRequired);
+
+/// <summary>
+/// Loads plugins (each DLL in its own collectible <see cref="AssemblyLoadContext"/>), runs their options and hooks,
+/// and keeps their settings. User plugins live in <c>&lt;base&gt;/Plugins</c> (one folder each), their data in
+/// <c>&lt;base&gt;/PluginData/&lt;id&gt;</c>.
+/// </summary>
+public sealed partial class PluginManager : IAsyncDisposable
 {
     private readonly List<PluginEntry> _entries = [];
     // Keyed by "<full dll path>|<plugin name>"; a DLL's entries are replaced each time it is tried again.
     private readonly Dictionary<string, PluginLoadFailure> _failures = new(FileUtils.PathComparer);
     private readonly HashSet<string> _loadedPaths = new(FileUtils.PathComparer);
+    // SHA-256 of DLLs that hold no plugin (dependencies dropped loose in the folder): not loaded again until they change.
+    private readonly HashSet<string> _notPlugins = new(StringComparer.OrdinalIgnoreCase);
     // Startup loads plugins in the background while Settings can import or reload; one load at a time.
     private readonly SemaphoreSlim _loadGate = new(1, 1);
     private PluginApprovalStore? _approvals;
@@ -241,10 +60,23 @@ public sealed class PluginManager : IAsyncDisposable
     /// </summary>
     public Func<PluginApprovalRequest, Task<bool>>? ApprovalCallback { get; set; }
 
+    /// <summary>How long a hook (<see cref="ILibraryHooks"/>) may take before the app stops waiting for it.</summary>
+    public TimeSpan HookTimeout { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// Approvals, kept in the base folder (<c>plugin-approvals.json</c>), not in the plugins folder where a plugin
+    /// could drop its own. Older versions' <c>Plugins/approvals.json</c> is moved there once.
+    /// </summary>
     public PluginApprovalStore Approvals
     {
-        get => _approvals ??= new PluginApprovalStore(Path.Combine(
-            RomManagerShared.Configuration.RomManagerConfiguration.GetPluginsPath(), "approvals.json"));
+        get
+        {
+            if (_approvals is not null) return _approvals;
+            var store = new PluginApprovalStore(Path.Combine(RomManagerConfiguration.GetBaseFolderPath(), "plugin-approvals.json"));
+            var plugins = PluginsRoot();
+            if (plugins.Length > 0) store.MigrateFrom(Path.Combine(plugins, "approvals.json"));
+            return _approvals = store;
+        }
         set => _approvals = value;
     }
 
@@ -252,6 +84,16 @@ public sealed class PluginManager : IAsyncDisposable
     public IReadOnlyList<IPlugin> Plugins
     {
         get { lock (_entries) return _entries.Select(e => e.Plugin).ToList(); }
+    }
+
+    private List<PluginEntry> Entries()
+    {
+        lock (_entries) return [.. _entries];
+    }
+
+    private PluginEntry? FindEntry(string id)
+    {
+        lock (_entries) return _entries.FirstOrDefault(e => PluginIds.Comparer.Equals(e.Id, id));
     }
 
     /// <summary>Plugins found in the plugins folder that are not loaded, with the reason (shown in Settings → Plugins).</summary>
@@ -283,17 +125,18 @@ public sealed class PluginManager : IAsyncDisposable
     // ── Loading ───────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Scans <paramref name="pluginDirectory"/> for DLL files and loads any class
-    /// decorated with <see cref="PluginAttribute"/> that implements <see cref="IPlugin"/>.
-    /// Each DLL is loaded into an isolated <see cref="AssemblyLoadContext"/>. Sub-folders are scanned too
-    /// (imported zips extract into <c>Plugins/&lt;name&gt;/</c>); DLLs already loaded are skipped.
+    /// Loads the plugins in <paramref name="pluginDirectory"/>: DLLs directly in it, and one plugin per sub-folder
+    /// (imported zips extract to <c>Plugins/&lt;name&gt;/</c>). Any class decorated with <see cref="PluginAttribute"/>
+    /// that implements <see cref="IPlugin"/> is loaded; DLLs already loaded are skipped. Plugin updates staged by
+    /// <see cref="ImportPluginAsync"/> while the old version was loaded are installed first.
     /// </summary>
     public async Task LoadPluginsAsync(string pluginDirectory, IReadOnlyList<Rom>? selectedRoms = null,
         bool askForApproval = false) => await LoadAsync(pluginDirectory, selectedRoms, askForApproval, bundled: false);
 
     /// <summary>
     /// Loads the plugins that ship with the app (<c>&lt;app&gt;/BuiltInPlugins</c>). They are trusted like the app
-    /// itself: no approval prompt. Plugins the user adds go through <see cref="LoadPluginsAsync"/>.
+    /// itself: no approval prompt. Plugins the user adds go through <see cref="LoadPluginsAsync"/>; load these first,
+    /// so a user plugin cannot take a bundled plugin's name.
     /// </summary>
     public Task LoadBundledPluginsAsync(string directory) => LoadAsync(directory, null, askForApproval: false, bundled: true);
 
@@ -303,7 +146,35 @@ public sealed class PluginManager : IAsyncDisposable
         lock (_entries) return _entries.Any(e => ReferenceEquals(e.Plugin, plugin) && e.Bundled);
     }
 
-    private async Task LoadAsync(string pluginDirectory, IReadOnlyList<Rom>? selectedRoms, bool askForApproval, bool bundled)
+    /// <summary>A plugin's folder and the DLLs in it that may hold plugins.</summary>
+    /// <param name="Recursive">The folder is the plugin's own (its sub-folders are part of it).</param>
+    internal sealed record PluginUnit(string Folder, bool Recursive, IReadOnlyList<string> Candidates);
+
+    /// <summary>
+    /// The plugins in <paramref name="root"/>: its loose DLLs as one unit, then each sub-folder. Folders starting with
+    /// a dot (<c>.pending</c>, <c>.staging</c>) are skipped. When a unit has <c>&lt;name&gt;.deps.json</c> files, only
+    /// those DLLs are probed: the others are their dependencies.
+    /// </summary>
+    internal static IEnumerable<PluginUnit> PluginUnits(string root)
+    {
+        var loose = Directory.EnumerateFiles(root, "*.dll", SearchOption.TopDirectoryOnly).Order(StringComparer.Ordinal).ToList();
+        if (loose.Count > 0) yield return new PluginUnit(root, false, MainAssemblies(loose));
+        foreach (var folder in Directory.EnumerateDirectories(root).Order(StringComparer.Ordinal))
+        {
+            if (Path.GetFileName(folder).StartsWith('.')) continue;
+            var dlls = Directory.EnumerateFiles(folder, "*.dll", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToList();
+            if (dlls.Count > 0) yield return new PluginUnit(folder, true, MainAssemblies(dlls));
+        }
+    }
+
+    private static List<string> MainAssemblies(List<string> dlls)
+    {
+        var withDeps = dlls.Where(d => File.Exists(Path.ChangeExtension(d, ".deps.json"))).ToList();
+        return withDeps.Count > 0 ? withDeps : dlls;
+    }
+
+    private async Task LoadAsync(string pluginDirectory, IReadOnlyList<Rom>? selectedRoms, bool askForApproval, bool bundled,
+        string? onlyFolder = null)
     {
         if (!Directory.Exists(pluginDirectory))
         {
@@ -313,15 +184,18 @@ public sealed class PluginManager : IAsyncDisposable
             return;
         }
 
-        var dlls = Directory.EnumerateFiles(pluginDirectory, "*.dll", SearchOption.AllDirectories).ToList();
-
         await _loadGate.WaitAsync();
         try
         {
-            foreach (var dll in dlls)
+            if (!bundled && onlyFolder is null) InstallPendingUpdates(pluginDirectory);
+            foreach (var unit in PluginUnits(pluginDirectory).ToList())
             {
-                if (_loadedPaths.Contains(Path.GetFullPath(dll))) continue;
-                await TryLoadPluginDllAsync(dll, selectedRoms ?? [], askForApproval, bundled);
+                if (onlyFolder is not null && !FileUtils.PathComparer.Equals(Path.GetFullPath(unit.Folder), Path.GetFullPath(onlyFolder))) continue;
+                foreach (var dll in unit.Candidates)
+                {
+                    if (_loadedPaths.Contains(Path.GetFullPath(dll))) continue;
+                    await TryLoadPluginDllAsync(dll, unit, selectedRoms ?? [], askForApproval, bundled);
+                }
             }
         }
         finally
@@ -330,16 +204,38 @@ public sealed class PluginManager : IAsyncDisposable
         }
     }
 
-    private async Task TryLoadPluginDllAsync(string dllPath, IReadOnlyList<Rom> selectedRoms, bool askForApproval, bool bundled)
+    /// <summary>True when <paramref name="major"/>.<paramref name="minor"/> plugins load: same major, minor no newer than the app's.</summary>
+    public static bool IsApiCompatible(int major, int minor) =>
+        major == PluginApi.Version && minor >= 0 && minor <= PluginApi.Minor;
+
+    private async Task TryLoadPluginDllAsync(string dllPath, PluginUnit unit, IReadOnlyList<Rom> selectedRoms, bool askForApproval, bool bundled)
     {
         ClearFailures(dllPath);
-        var loadContext = new PluginLoadContext(dllPath);
+        byte[] bytes;
+        try { bytes = File.ReadAllBytes(dllPath); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Fail(dllPath, null, $"cannot be read: {ex.Message}");
+            return;
+        }
+        var fileHash = PluginFolderHash.Hash(bytes);
+        if (_notPlugins.Contains(fileHash)) return;
+
+        PluginLoadContext? loadContext = null;
         try
         {
-            var assembly = loadContext.LoadFromAssemblyPath(dllPath);
+            // Hashed from the bytes that are loaded; dependencies are checked against the same hashes as they load.
+            var hashes = PluginFolderHash.Compute(unit.Folder, unit.Recursive, dllPath, bytes);
+            loadContext = new PluginLoadContext(dllPath, hashes);
+            var assembly = loadContext.LoadVerified(dllPath, bytes);
 
-            // Scan for types decorated with [Plugin] that implement IPlugin
-            var pluginTypes = assembly.GetTypes()
+            Type[] types;
+            try { types = assembly.GetTypes(); }
+            catch (ReflectionTypeLoadException ex)
+            {
+                throw new FileLoadException(ex.LoaderExceptions.FirstOrDefault(e => e is not null)?.Message ?? ex.Message, dllPath, ex);
+            }
+            var pluginTypes = types
                 .Where(t => !t.IsAbstract
                          && !t.IsInterface
                          && typeof(IPlugin).IsAssignableFrom(t)
@@ -349,29 +245,32 @@ public sealed class PluginManager : IAsyncDisposable
             if (pluginTypes.Count == 0)
             {
                 _logger.LogDebug("No [Plugin] types found in {DLL}", Path.GetFileName(dllPath));
+                _notPlugins.Add(fileHash);
                 loadContext.Unload();
                 return;
             }
 
-            var apiVersion = assembly.GetCustomAttribute<PluginApiVersionAttribute>()?.Version;
-            if (apiVersion != PluginApi.Version)
+            var api = assembly.GetCustomAttribute<PluginApiVersionAttribute>();
+            if (api is null || !IsApiCompatible(api.Version, api.Minor))
             {
-                _logger.LogWarning("Skipped plugin {DLL}: built for plugin API {Found}, this app loads {Expected}. Add [assembly: PluginApiVersion({Expected})] and rebuild.",
-                    Path.GetFileName(dllPath), apiVersion?.ToString() ?? "(none)", PluginApi.Version, PluginApi.Version);
-                Fail(dllPath, null, $"built for plugin API {apiVersion?.ToString() ?? "(none)"}; this version of RomManager loads API {PluginApi.Version}");
+                var found = api is null ? "(none)" : $"{api.Version}.{api.Minor}";
+                var expected = $"{PluginApi.Version}.{PluginApi.Minor}";
+                _logger.LogWarning("Skipped plugin {DLL}: built for plugin API {Found}, this app loads {Major}.0 to {Expected}. Add [assembly: PluginApiVersion(PluginApi.Version, PluginApi.Minor)] and rebuild.",
+                    Path.GetFileName(dllPath), found, PluginApi.Version, expected);
+                Fail(dllPath, null, $"built for plugin API {found}; this version of RomManager loads API {PluginApi.Version}.0 to {expected}");
                 loadContext.Unload();
                 return;
             }
 
-            var sha256 = PluginApprovalRequest.HashFile(dllPath);
             int loaded = 0;
             foreach (var type in pluginTypes)
             {
                 var attr = type.GetCustomAttribute<PluginAttribute>()!;
+                if (!CheckIdentity(attr, type, dllPath)) continue;
                 var request = new PluginApprovalRequest(attr.Name, attr.Version, attr.Author, attr.Description,
-                    attr.Permissions, dllPath, sha256);
+                    attr.Permissions, dllPath, hashes.Combined);
                 if (!bundled && !await IsApprovedAsync(request, askForApproval)) continue;
-                if (await TryInstantiateAndInitAsync(type, loadContext, dllPath, selectedRoms, bundled)) loaded++;
+                if (await TryInstantiateAndInitAsync(type, attr, loadContext, dllPath, selectedRoms, bundled)) loaded++;
             }
             if (loaded == 0) loadContext.Unload();
             else _loadedPaths.Add(Path.GetFullPath(dllPath));
@@ -380,7 +279,7 @@ public sealed class PluginManager : IAsyncDisposable
         {
             _logger.LogError(ex, "Failed to load plugin DLL: {DLL}", dllPath);
             Fail(dllPath, null, $"cannot be loaded: {ex.Message}");
-            loadContext.Unload();
+            loadContext?.Unload();
         }
     }
 
@@ -398,36 +297,105 @@ public sealed class PluginManager : IAsyncDisposable
         return false;
     }
 
+    /// <summary>
+    /// The plugin's id is valid and not taken. One plugin per id: settings, secrets, data and approvals are keyed by
+    /// it, so a user plugin must not get a bundled plugin's (bundled plugins load first).
+    /// </summary>
+    private bool CheckIdentity(PluginAttribute attr, Type type, string dllPath)
+    {
+        if (!PluginIds.IsValid(attr.Name, out var invalid))
+        {
+            _logger.LogWarning("Plugin {Type} in {DLL} has an invalid name '{Name}': {Reason}", type.FullName, Path.GetFileName(dllPath), attr.Name, invalid);
+            Fail(dllPath, attr.Name, $"has an invalid name: {invalid}");
+            return false;
+        }
+        if (FindEntry(attr.Name) is { } existing)
+        {
+            _logger.LogWarning("Plugin {Name} in {DLL} not loaded: a plugin with that name is already loaded from {Other}",
+                attr.Name, dllPath, existing.DllPath);
+            Fail(dllPath, attr.Name, $"a plugin named '{existing.Id}' is already loaded ({existing.DllPath})");
+            return false;
+        }
+        return true;
+    }
+
     private async Task<bool> TryInstantiateAndInitAsync(
         Type type,
+        PluginAttribute attr,
         PluginLoadContext loadContext,
         string dllPath,
         IReadOnlyList<Rom> selectedRoms,
         bool bundled)
     {
+        IPlugin plugin;
         try
         {
-            var attr = type.GetCustomAttribute<PluginAttribute>()!;
-            var plugin = (IPlugin)Activator.CreateInstance(type)!;
+            plugin = (IPlugin)Activator.CreateInstance(type)!;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to create plugin type: {Type}", type.FullName);
+            Fail(dllPath, attr.Name, $"failed to start: {ex.GetBaseException().Message}");
+            return false;
+        }
+        return await StartAsync(plugin, attr, loadContext, dllPath, selectedRoms, bundled);
+    }
+
+    /// <summary>
+    /// Adds a plugin object that is already created (tests): the same checks and start-up as a plugin loaded from
+    /// <paramref name="dllPath"/>, without approval.
+    /// </summary>
+    internal async Task<bool> AddAsync(IPlugin plugin, bool bundled = true, string? dllPath = null)
+    {
+        var type = plugin.GetType();
+        var attr = type.GetCustomAttribute<PluginAttribute>() ?? throw new ArgumentException($"{type.FullName} has no [Plugin] attribute", nameof(plugin));
+        dllPath ??= Path.Combine(AppContext.BaseDirectory, type.FullName + ".dll");
+        await _loadGate.WaitAsync();
+        try
+        {
+            ClearFailures(dllPath);
+            if (CheckIdentity(attr, type, dllPath))
+                return await StartAsync(plugin, attr, AssemblyLoadContext.GetLoadContext(type.Assembly) ?? AssemblyLoadContext.Default, dllPath, [], bundled);
+        }
+        finally
+        {
+            _loadGate.Release();
+        }
+        await DisposeQuietlyAsync(plugin);
+        return false;
+    }
+
+    private async Task<bool> StartAsync(IPlugin plugin, PluginAttribute attr, AssemblyLoadContext loadContext, string dllPath,
+        IReadOnlyList<Rom> selectedRoms, bool bundled)
+    {
+        var type = plugin.GetType();
+        try
+        {
+            if (!string.Equals(plugin.PluginName, attr.Name, StringComparison.Ordinal))
+            {
+                _logger.LogWarning("Plugin {Type}: PluginName '{Instance}' differs from [Plugin(\"{Name}\")]; not loaded.",
+                    type.FullName, plugin.PluginName, attr.Name);
+                Fail(dllPath, attr.Name, $"its PluginName '{plugin.PluginName}' differs from its [Plugin] name '{attr.Name}'");
+                await DisposeQuietlyAsync(plugin);
+                return false;
+            }
             var undeclared = plugin.RequiredPermissions.Except(attr.Permissions).ToList();
             if (undeclared.Count > 0)
             {
                 _logger.LogWarning("Plugin {Name} asks for {Permissions} at runtime but does not declare them in [Plugin(Permissions = ...)]; not loaded.",
                     attr.Name, string.Join(", ", undeclared));
                 Fail(dllPath, attr.Name, $"asks for permissions it does not declare: {string.Join(", ", undeclared)}");
-                await plugin.DisposeAsync();
+                await DisposeQuietlyAsync(plugin);
                 return false;
             }
 
-            try { Directory.CreateDirectory(DataDirectory(attr.Name)); }
-            catch { /* best-effort; if the data dir can't be created the plugin may still function without it */ }
+            PrepareDataDirectory(attr.Name);
 
-            // Kept for the plugin's lifetime: plugins may hold on to what InitializeAsync gave them.
-            var context = CreateContext(plugin, selectedRoms);
+            // The context is valid during InitializeAsync only (PluginApi 1.1): plugins keep what it gave them.
+            using (var context = CreateContext(attr.Name, plugin, selectedRoms))
+                await plugin.InitializeAsync(context);
 
-            await plugin.InitializeAsync(context);
-
-            lock (_entries) _entries.Add(new PluginEntry(plugin, new WeakReference<AssemblyLoadContext>(loadContext), dllPath, bundled));
+            lock (_entries) _entries.Add(new PluginEntry(plugin, new WeakReference<AssemblyLoadContext>(loadContext), dllPath, bundled, attr.Name));
             _logger.LogInformation("Loaded plugin: {Name} v{Version}", plugin.PluginName, plugin.PluginVersion);
             var known = ConsoleModules.Descriptors.SelectMany(d => new[] { d.Id, d.DisplayName }).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var console in plugin.SupportedConsoles.Where(c => !known.Contains(c)))
@@ -438,33 +406,58 @@ public sealed class PluginManager : IAsyncDisposable
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to initialise plugin type: {Type}", type.FullName);
-            Fail(dllPath, type.GetCustomAttribute<PluginAttribute>()?.Name ?? type.Name, $"failed to start: {ex.Message}");
+            Fail(dllPath, attr.Name, $"failed to start: {ex.Message}");
+            await DisposeQuietlyAsync(plugin);
             return false;
         }
+    }
+
+    private async Task DisposeQuietlyAsync(IPlugin plugin)
+    {
+        try { await plugin.DisposeAsync(); }
+        catch (Exception ex) { _logger.LogWarning(ex, "Plugin {Type} failed to dispose", plugin.GetType().FullName); }
     }
 
     // ── Execution ──────────────────────────────────────────────────────────
 
     /// <summary>
     /// Executes the option at <paramref name="optionIndex"/> on the plugin identified
-    /// by <paramref name="pluginName"/>.
+    /// by <paramref name="pluginName"/> (its id).
     /// </summary>
     /// <returns>The metadata the option changed, for <see cref="UndoMetadataAsync"/>.</returns>
+    /// <exception cref="PluginRunException">The option failed after changing metadata (in <see cref="PluginRunException.Changes"/>).</exception>
+    /// <exception cref="PluginRunCanceledException">The option was cancelled after changing metadata.</exception>
     public async Task<IReadOnlyList<MetadataChange>> ExecuteAsync(string pluginName, int optionIndex, IReadOnlyList<Rom>? selectedRoms = null,
         IProgress<double>? progress = null, CancellationToken cancellationToken = default, string? consoleId = null)
     {
-        PluginEntry? found;
-        lock (_entries) found = _entries.FirstOrDefault(e => e.Plugin.PluginName == pluginName);
-        var entry = found
+        var entry = FindEntry(pluginName)
             ?? throw new InvalidOperationException($"Plugin '{pluginName}' is not loaded.");
 
         var console = consoleId is null ? null : ConsoleModules.Descriptors.FirstOrDefault(d => d.Id.Equals(consoleId, StringComparison.OrdinalIgnoreCase));
-        using var context = CreateContext(entry.Plugin, selectedRoms ?? [], progress, console);
-        await entry.Plugin.ExecuteAsync(optionIndex, context, cancellationToken);
-        if (context.Changes.Count > 0)
-            _logger.LogInformation("Plugin {Name} changed the metadata of {Count} rom(s)", pluginName, context.Changes.Count);
-        return [.. context.Changes];
+        using var context = CreateContext(entry.Id, entry.Plugin, selectedRoms ?? [], progress, console);
+        try
+        {
+            await entry.Plugin.ExecuteAsync(optionIndex, context, cancellationToken);
+        }
+        catch (OperationCanceledException ex) when (ex is not IPluginRunChanges && context.Changes.Count > 0)
+        {
+            _logger.LogInformation("Plugin {Name} was cancelled after changing the metadata of {Count} rom(s)", entry.Id, context.Changes.Count);
+            throw new PluginRunCanceledException(entry.Id, context.Changes, ex);
+        }
+        catch (Exception ex) when (ex is not IPluginRunChanges && ex is not OperationCanceledException && context.Changes.Count > 0)
+        {
+            _logger.LogWarning("Plugin {Name} failed after changing the metadata of {Count} rom(s): {Message}", entry.Id, context.Changes.Count, ex.Message);
+            throw new PluginRunException(entry.Id, context.Changes, ex);
+        }
+        var changes = context.Changes;
+        if (changes.Count > 0)
+            _logger.LogInformation("Plugin {Name} changed the metadata of {Count} rom(s)", entry.Id, changes.Count);
+        return changes;
     }
+
+    /// <summary>What a failed or cancelled run had changed (<see cref="IPluginRunChanges"/>), or nothing.</summary>
+    public static IReadOnlyList<MetadataChange> ChangesOf(Exception? exception) =>
+        exception is IPluginRunChanges run ? run.Changes : [];
 
     /// <summary>Puts back metadata changed by a plugin run, newest first: the stored overrides and the roms in memory.</summary>
     public async Task UndoMetadataAsync(IReadOnlyList<MetadataChange> changes, CancellationToken cancellationToken = default)
@@ -482,21 +475,8 @@ public sealed class PluginManager : IAsyncDisposable
     public async Task NotifyFilesChangedAsync(LibraryFilesChanged change)
     {
         if (change.Files.Count == 0) return;
-        var plugins = change.Console.Length > 0 ? GetPluginsForConsole(change.Console) : Plugins;
-        foreach (var plugin in plugins.OfType<ILibraryHooks>().ToList())
-        {
-            var p = (IPlugin)plugin;
-            if (IsEnabled is not null && !IsEnabled(p)) continue;
-            try
-            {
-                using var context = CreateContext(p, []);
-                await plugin.OnFilesChangedAsync(change, context);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Plugin {Name} failed in OnFilesChangedAsync", p.PluginName);
-            }
-        }
+        var entries = change.Console.Length > 0 ? EntriesForConsole(change.Console) : Entries();
+        await RunHooksAsync(entries, IsEnabled, nameof(ILibraryHooks.OnFilesChangedAsync), (hooks, context) => hooks.OnFilesChangedAsync(change, context));
     }
 
     /// <summary>The folder a plugin was loaded from (icons and other files it ships); null when not loaded.</summary>
@@ -507,38 +487,65 @@ public sealed class PluginManager : IAsyncDisposable
     }
 
     /// <summary>
-    /// Tells every loaded <see cref="ILibraryHooks"/> plugin for the console that a scan finished. Each plugin
-    /// runs in turn; one that throws is logged and does not stop the others.
+    /// Tells every loaded <see cref="ILibraryHooks"/> plugin for the console that a scan finished. Plugins run side by
+    /// side; one that throws is logged, and one that takes longer than <see cref="HookTimeout"/> is no longer waited
+    /// for. Neither stops the others.
     /// </summary>
     /// <param name="isEnabled">Skips plugins the user switched off.</param>
-    public async Task NotifyScanCompletedAsync(LibraryScanCompleted scan, Func<IPlugin, bool>? isEnabled = null)
+    public Task NotifyScanCompletedAsync(LibraryScanCompleted scan, Func<IPlugin, bool>? isEnabled = null) =>
+        RunHooksAsync(EntriesForConsole(scan.Console), isEnabled ?? IsEnabled, nameof(ILibraryHooks.OnScanCompletedAsync),
+            (hooks, context) => hooks.OnScanCompletedAsync(scan, context));
+
+    private Task RunHooksAsync(IEnumerable<PluginEntry> entries, Func<IPlugin, bool>? isEnabled, string hook,
+        Func<ILibraryHooks, IPluginContext, Task> call) =>
+        Task.WhenAll(entries
+            .Where(e => e.Plugin is ILibraryHooks && (isEnabled is null || isEnabled(e.Plugin)))
+            .Select(e => RunHookAsync(e, hook, call)));
+
+    private async Task RunHookAsync(PluginEntry entry, string hook, Func<ILibraryHooks, IPluginContext, Task> call)
     {
-        foreach (var plugin in GetPluginsForConsole(scan.Console).OfType<ILibraryHooks>().ToList())
+        DefaultPluginContext context;
+        try { context = CreateContext(entry.Id, entry.Plugin, []); }
+        catch (Exception ex)
         {
-            var p = (IPlugin)plugin;
-            if ((isEnabled ?? IsEnabled) is { } enabled && !enabled(p)) continue;
-            try
+            _logger.LogError(ex, "Plugin {Name}: cannot prepare {Hook}", entry.Id, hook);
+            return;
+        }
+        // Off the caller's thread: a plugin that blocks synchronously cannot hold up the others.
+        var task = Task.Run(() => call((ILibraryHooks)entry.Plugin, context));
+        try
+        {
+            await task.WaitAsync(HookTimeout);
+        }
+        catch (TimeoutException)
+        {
+            _logger.LogWarning("Plugin {Name} did not finish {Hook} within {Seconds} s; no longer waiting for it",
+                entry.Id, hook, HookTimeout.TotalSeconds);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Plugin {Name} failed in {Hook}", entry.Id, hook);
+        }
+        finally
+        {
+            // A hook that timed out may still be using its context: release it when the hook really ends.
+            _ = task.ContinueWith(t =>
             {
-                using var context = CreateContext(p, []);
-                await plugin.OnScanCompletedAsync(scan, context);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Plugin {Name} failed in OnScanCompletedAsync", p.PluginName);
-            }
+                _ = t.Exception; // observed; logged above when it finished in time
+                context.Dispose();
+            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         }
     }
 
-    private DefaultPluginContext CreateContext(IPlugin plugin, IReadOnlyList<Rom> selectedRoms, IProgress<double>? progress = null,
+    private DefaultPluginContext CreateContext(string id, IPlugin plugin, IReadOnlyList<Rom> selectedRoms, IProgress<double>? progress = null,
         ConsoleDescriptor? console = null)
     {
         var attr = plugin.GetType().GetCustomAttribute<PluginAttribute>();
-        var name = attr?.Name ?? plugin.PluginName;
-        var pluginDataDir = DataDirectory(name);
+        var pluginDataDir = DataDirectory(id);
         return new DefaultPluginContext(
             _rootServices,
-            _loggerFactory.CreateLogger(plugin.GetType().FullName ?? name),
-            name,
+            _loggerFactory.CreateLogger(plugin.GetType().FullName ?? id),
+            id,
             attr?.Permissions ?? [],
             pluginDataDir,
             Path.Combine(pluginDataDir, "config.json"),
@@ -549,87 +556,14 @@ public sealed class PluginManager : IAsyncDisposable
             console);
     }
 
-    /// <summary>Where covers set through <see cref="IPluginContext.UpdateMetadataAsync"/> are kept: next to the database.</summary>
-    internal static string CoversDirectory() =>
-        CoversRootOverride ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(AppDbContext.GetDbPath()))!, "Covers");
-
-    /// <summary>Tests point covers somewhere private.</summary>
-    internal static string? CoversRootOverride { get; set; }
-
-    /// <summary>Folder holding one data folder per plugin; tests point it somewhere private.</summary>
-    internal static string? DataRootOverride { get; set; }
-
-    private static string DataDirectory(string pluginName) =>
-        Path.Combine(DataRootOverride ?? Path.Combine(RomManagerShared.Configuration.RomManagerConfiguration.GetBaseFolderPath(), "Plugins"), pluginName);
-
-    private static string SettingsFile(IPlugin plugin) =>
-        Path.Combine(DataDirectory(plugin.GetType().GetCustomAttribute<PluginAttribute>()?.Name ?? plugin.PluginName), "settings.json");
-
-    /// <summary>Values of the plugin's settings (defaults where unset), stored in its data folder as settings.json.</summary>
-    public static IReadOnlyDictionary<string, string> GetSettings(IPlugin plugin)
-    {
-        if (plugin is not IPluginSettings declared) return new Dictionary<string, string>();
-        Dictionary<string, string> stored = [];
-        try
-        {
-            var file = SettingsFile(plugin);
-            if (File.Exists(file))
-                stored = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(file)) ?? [];
-        }
-        catch (Exception ex) { AppLog.Warn($"[Plugins] {plugin.PluginName} settings: {ex.Message}"); }
-        return declared.SettingDescriptors.ToDictionary(d => d.Key, d => stored.TryGetValue(d.Key, out var value)
-            ? d.Kind == PluginSettingKind.Secret ? SecretProtector.Unprotect(value) : value
-            : d.Default);
-    }
-
-    /// <summary>Saves the plugin's settings; keys it does not declare are dropped.</summary>
-    public static void SaveSettings(IPlugin plugin, IReadOnlyDictionary<string, string> values)
-    {
-        if (plugin is not IPluginSettings declared) return;
-        // Secrets are encrypted for the current user (Windows) or kept in a file only the user can read.
-        var keep = declared.SettingDescriptors.Where(d => values.ContainsKey(d.Key)).ToDictionary(d => d.Key,
-            d => d.Kind == PluginSettingKind.Secret ? SecretProtector.Protect(values[d.Key]) : values[d.Key]);
-        var file = SettingsFile(plugin);
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        File.WriteAllText(file, System.Text.Json.JsonSerializer.Serialize(keep, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
-        if (declared.SettingDescriptors.Any(d => d.Kind == PluginSettingKind.Secret)) SecretProtector.RestrictToUser(file);
-    }
-
     // ── Query helpers ──────────────────────────────────────────────────────
 
-    /// <summary>
-    /// Imports a plugin packed as a ZIP file.
-    /// The archive is extracted to <c>plugins/&lt;zipNameWithoutExtension&gt;/</c> and 
-    /// then loaded immediately.
-    /// </summary>
-    public async Task<string> ImportZipAsync(string zipPath, bool askForApproval = true)
-    {
-        if (!File.Exists(zipPath))
-            throw new FileNotFoundException($"Plugin zip not found: {zipPath}");
-
-        var pluginsDir = RomManagerShared.Configuration.RomManagerConfiguration.GetPluginsPath();
-        var pluginName = Path.GetFileNameWithoutExtension(zipPath);
-        var destDir    = Path.Combine(pluginsDir, pluginName);
-
-        // Overwrite any existing version
-        if (Directory.Exists(destDir))
-            Directory.Delete(destDir, recursive: true);
-
-        System.IO.Compression.ZipFile.ExtractToDirectory(zipPath, destDir);
-
-        _logger.LogInformation("Imported plugin '{Name}' from {Zip}", pluginName, zipPath);
-
-        // Load newly extracted DLLs
-        await LoadPluginsAsync(destDir, askForApproval: askForApproval);
-
-        return pluginName;
-    }
-
     /// <summary>Returns plugins that apply to a given console name.</summary>
-    public IEnumerable<IPlugin> GetPluginsForConsole(string consoleName)
-        => Plugins
-            .Where(p => p.SupportedConsoles.Count == 0
-                     || p.SupportedConsoles.Contains(consoleName, StringComparer.OrdinalIgnoreCase));
+    public IEnumerable<IPlugin> GetPluginsForConsole(string consoleName) => EntriesForConsole(consoleName).Select(e => e.Plugin);
+
+    private List<PluginEntry> EntriesForConsole(string consoleName) =>
+        [.. Entries().Where(e => e.Plugin.SupportedConsoles.Count == 0
+                              || e.Plugin.SupportedConsoles.Contains(consoleName, StringComparer.OrdinalIgnoreCase))];
 
     // ── Disposal ───────────────────────────────────────────────────────────
 
@@ -646,9 +580,8 @@ public sealed class PluginManager : IAsyncDisposable
             try { await entry.Plugin.DisposeAsync(); }
             catch { /* best-effort */ }
 
-            if (entry.LoadContext.TryGetTarget(out var ctx))
+            if (entry.LoadContext.TryGetTarget(out var ctx) && ctx.IsCollectible)
                 ctx.Unload();
         }
     }
 }
-

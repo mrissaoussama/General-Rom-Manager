@@ -7,7 +7,9 @@ namespace RomManagerShared.PSP.Parsers;
 
 public class PSPPKGRomParser : IRomParser<PSPConsole>, IContentSniffer
 {
-    public bool CanParse(string path, ReadOnlySpan<byte> header) => FileMagic.IsPkg3(header);
+    // Vita and PSP packages share the package type: the content type in the header tells them apart.
+    public bool CanParse(string path, ReadOnlySpan<byte> header) =>
+        FileMagic.IsPkg3(header) && PsnPkgReader.PlatformOf(header) is PsnPlatform.PSP or PsnPlatform.PSX or PsnPlatform.Unknown;
 
     public PSPPKGRomParser()
     {

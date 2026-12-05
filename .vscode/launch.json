@@ -6,9 +6,9 @@
       "type": "coreclr",
       "request": "launch",
       "preLaunchTask": "build",
-      "program": "${workspaceFolder}/AvaloniaApplication1/AvaloniaUI.Desktop/bin/Debug/net10.0/AvaloniaUI.Desktop.exe",
+      "program": "${workspaceFolder}/RomManager.UI/AvaloniaUI.Desktop/bin/Debug/net10.0/AvaloniaUI.Desktop.exe",
       "args": [],
-      "cwd": "${workspaceFolder}/AvaloniaApplication1/AvaloniaUI.Desktop",
+      "cwd": "${workspaceFolder}/RomManager.UI/AvaloniaUI.Desktop",
       "stopAtEntry": false,
       "console": "internalConsole"
     }

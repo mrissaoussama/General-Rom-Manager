@@ -20,9 +20,12 @@ public static class HashUtils
     {
         ArgumentNullException.ThrowIfNull(rom);
         if (string.IsNullOrEmpty(rom.Path)) return [];
-        var hashes = rom.IsFolderFormat
+        // A split game (Game.iso.0 + parts, Game.nsp/00 …) is hashed as the one file it stands for, like a DAT lists it.
+        var hashes = SplitFile.PartIndex(rom.Path) == 0 && (SplitFile.IsFolderPart(rom.Path) || SplitFile.HasMoreParts(rom.Path))
+            ? await CalculateSplitHashes(rom.Path, hashTypes, progress, ct)
+            : rom.IsFolderFormat
             ? await CalculateRomFolderHashes(rom, hashTypes, progress, ct)
-            : await CalculateFileHashes(rom.Path, hashTypes, progress, ct);
+            : await CalculateFilesHashes([.. RomUtils.GetRomFiles(rom).Where(File.Exists)], hashTypes, progress, ct);
 
         rom.Hashes ??= [];
         rom.Hashes.RemoveAll(old => !old.IsVerified && hashes.Any(h => h.Type == old.Type && h.Filename == old.Filename && h.Extension == old.Extension));
@@ -35,9 +38,16 @@ public static class HashUtils
         IProgress<double>? progress = null, CancellationToken ct = default)
     {
         if (string.IsNullOrEmpty(rom.Path)) throw new ArgumentException("missing path", nameof(rom));
+        var files = Directory.EnumerateFiles(RomUtils.GetRomBaseFolder(rom), "*", SearchOption.AllDirectories).ToList();
+        return await CalculateFilesHashes(files, hashTypes, progress, ct);
+    }
+
+    /// <summary>Hashes each file (a .cue/.gdi sheet and its tracks, a game folder's files); progress covers them all.</summary>
+    public static async Task<List<RomHash>> CalculateFilesHashes(IReadOnlyList<string> paths, IEnumerable<HashTypeEnum> hashTypes,
+        IProgress<double>? progress = null, CancellationToken ct = default)
+    {
         var types = hashTypes.ToList();
-        var files = Directory.EnumerateFiles(RomUtils.GetRomBaseFolder(rom), "*", SearchOption.AllDirectories)
-            .Select(f => new FileInfo(f)).ToList();
+        var files = paths.Select(f => new FileInfo(f)).ToList();
         long total = Math.Max(1, files.Sum(f => f.Length)), before = 0;
         List<RomHash> hashlist = [];
         foreach (var file in files)
@@ -50,11 +60,34 @@ public static class HashUtils
         return hashlist;
     }
 
+    /// <summary>
+    /// Hashes a split game's parts as one file, named like the whole game: "Game.iso" for <c>Game.iso.0</c>,
+    /// "Game.nsp" for <c>Game.nsp/00</c>.
+    /// </summary>
+    public static async Task<List<RomHash>> CalculateSplitHashes(string firstPart, IEnumerable<HashTypeEnum> hashTypes,
+        IProgress<double>? progress = null, CancellationToken ct = default)
+    {
+        var name = SplitFile.IsFolderPart(firstPart)
+            ? Path.GetFileName(Path.GetDirectoryName(firstPart)!)
+            : Path.GetFileName(firstPart)[..^SplitFile.FullExtension(firstPart).Length] + "." + SplitFile.ExtensionOf(firstPart);
+        await using var stream = SplitFile.OpenRead(firstPart);
+        return await HashStreamAsync(stream, name, hashTypes, progress, ct);
+    }
+
     /// <summary>Computes every requested hash in one read of the file. Values are upper-case hex.</summary>
     public static async Task<List<RomHash>> CalculateFileHashes(string path, IEnumerable<HashTypeEnum> hashTypes,
         IProgress<double>? progress = null, CancellationToken ct = default)
     {
         if (string.IsNullOrEmpty(path)) throw new ArgumentException("missing path", nameof(path));
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        return await HashStreamAsync(stream, Path.GetFileName(path), hashTypes, progress, ct);
+    }
+
+    // Every requested hash in one read of the stream; Filename/Extension come from <paramref name="name"/>.
+    private static async Task<List<RomHash>> HashStreamAsync(Stream stream, string name, IEnumerable<HashTypeEnum> hashTypes,
+        IProgress<double>? progress, CancellationToken ct)
+    {
         var types = hashTypes.Distinct().ToList();
 
         var crc = types.Contains(HashTypeEnum.CRC32) ? new System.IO.Hashing.Crc32() : null;
@@ -69,8 +102,6 @@ public static class HashUtils
         var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
         try
         {
-            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize,
-                FileOptions.Asynchronous | FileOptions.SequentialScan);
             long length = Math.Max(1, stream.Length), done = 0;
             int read;
             while ((read = await stream.ReadAsync(buffer.AsMemory(0, BufferSize), ct)) > 0)
@@ -91,8 +122,8 @@ public static class HashUtils
                     : Convert.ToHexString(incremental[t].GetHashAndReset()),
                 CreationDate = now,
                 Description = "Local",
-                Extension = Path.GetExtension(path).TrimStart('.'),
-                Filename = Path.GetFileNameWithoutExtension(path),
+                Extension = Path.GetExtension(name).TrimStart('.'),
+                Filename = Path.GetFileNameWithoutExtension(name),
             })];
         }
         finally

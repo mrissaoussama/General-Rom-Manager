@@ -27,6 +27,7 @@ public class AppDbContext : DbContext, IUnitOfWork
     public DbSet<RomHashProperty> RomHashProperties { get; set; } = null!;
     public DbSet<LibraryFile> LibraryFiles { get; set; } = null!;
     public DbSet<RomMetadataOverride> RomMetadataOverrides { get; set; } = null!;
+    public DbSet<LibraryVolume> Volumes { get; set; } = null!;
 
     // ── Configuration ─────────────────────────────────────────────────────
 
@@ -70,9 +71,15 @@ public class AppDbContext : DbContext, IUnitOfWork
         modelBuilder.Entity<LibraryFile>()
             .HasIndex(f => new { f.Console, f.Path })
             .IsUnique();
+        modelBuilder.Entity<LibraryFile>()
+            .HasIndex(f => f.VolumeId);
+        modelBuilder.Entity<LibraryVolume>().Ignore(v => v.DisplayName);
         modelBuilder.Entity<RomMetadataOverride>()
             .HasIndex(o => new { o.Console, o.RomKey, o.RomType })
             .IsUnique();
+        // Hash look-ups (and the "already stored?" check of every hash run) go by value.
+        modelBuilder.Entity<RomHash>()
+            .HasIndex(h => h.Value);
 
         base.OnModelCreating(modelBuilder);
     }

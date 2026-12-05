@@ -6,8 +6,11 @@ using System.IO.Compression;
 
 namespace RomManagerShared.PSVita.Parsers;
 
-public class PSVitaVPKRomParser : IRomParser<PSVitaConsole>
+public class PSVitaVPKRomParser : IRomParser<PSVitaConsole>, IContentSniffer
 {
+    /// <summary>A Vita VPK is a ZIP file; Valve's Source games use ".vpk" for archives of their own (0x55AA1234).</summary>
+    public bool CanParse(string path, ReadOnlySpan<byte> header) => header.Length >= 4 && header[..4].SequenceEqual(new byte[] { 0x50, 0x4B, 0x03, 0x04 });
+
     public PSVitaVPKRomParser()
     {
         Extensions = ["vpk"];
@@ -17,7 +20,7 @@ public class PSVitaVPKRomParser : IRomParser<PSVitaConsole>
     public Task<List<Rom>> ProcessFile(string path)
     {
         List<Rom> list = [];
-        if (Path.GetExtension(path).Contains("vpk"))
+        if (Path.GetExtension(path).Equals(".vpk", StringComparison.OrdinalIgnoreCase))
         {
             try
             {

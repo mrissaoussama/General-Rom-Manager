@@ -92,14 +92,10 @@ public static class WiiUFormats
 
     private static bool IsHexKey(string text) => text.Length == 32 && text.All(char.IsAsciiHexDigit);
 
-    /// <summary>Region from the last letter of the game code (WUP-P-ADV<b>E</b>).</summary>
-    public static Base.Region RegionFromProductCode(string productCode) => productCode[^1] switch
-    {
-        'E' => Base.Region.USA,
-        'P' => Base.Region.Europe,
-        'J' => Base.Region.Japan,
-        _ => Base.Region.Unknown,
-    };
+    /// <summary>Region from the last letter of the game code (WUP-P-ADV<b>E</b>); 'A' is all regions on Wii U.</summary>
+    public static Base.Region RegionFromProductCode(string productCode) =>
+        string.IsNullOrEmpty(productCode) ? Base.Region.Unknown
+            : Utils.NintendoGameCode.Destination(productCode[^1], aMeansAllRegions: true).Regions[0];
 }
 
 /// <summary>Random access over a raw WUD or a sector-deduplicated WUX image.</summary>

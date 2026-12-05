@@ -11,7 +11,7 @@ public static class PSVitaUtils
     public static string vpkSfoFilePath = "sce_sys/param.sfo";
     public static bool IsPSVitaRom(string filePath, bool checkExtensionOnly = false)
     {
-        if (Path.GetExtension(filePath).Contains("vpk"))
+        if (Path.GetExtension(filePath).Equals(".vpk", StringComparison.OrdinalIgnoreCase))
         {
             try
             {
@@ -38,9 +38,9 @@ public static class PSVitaUtils
                 return false;
             }
         }
-        else if (Path.GetExtension(filePath).Contains("sfo"))
+        else if (Path.GetExtension(filePath).Equals(".sfo", StringComparison.OrdinalIgnoreCase))
         {
-            using FileStream fileStream = new(filePath, FileMode.Open, FileAccess.Read);
+            using FileStream fileStream = RomManagerShared.Utils.FileUtils.OpenRead(filePath);
             using MemoryStream memoryStream = new();
             fileStream.CopyTo(memoryStream);
 

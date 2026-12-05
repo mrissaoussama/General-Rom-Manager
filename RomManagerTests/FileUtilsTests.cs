@@ -33,11 +33,15 @@ public class FileUtilsTests
         try
         {
             Parallel.For(0, 200, i => FileUtils.Log($"{marker} {i}"));
-            File.ReadLines(log).Count(l => l.Contains(marker)).Should().Be(200);
+            RomManagerShared.Logging.LogSink.Flush();
+            // The log stays open for writing: read it the way a viewer does, sharing it.
+            using var reader = new StreamReader(new FileStream(log, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            reader.ReadToEnd().Split('\n').Count(l => l.Contains(marker)).Should().Be(200);
         }
         finally
         {
             RomManagerShared.Logging.LogSink.FilePathOverride = null;
+            RomManagerShared.Logging.LogSink.Close();
             File.Delete(log);
         }
     }

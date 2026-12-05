@@ -25,7 +25,12 @@
       "ProductCode": "MK-51000",
       "NumberOfPlayers": 0,
       "IsDemo": false,
-      "IsFolderFormat": false
+      "IsFolderFormat": false,
+      "CompanionFiles": [
+        "track01.bin",
+        "track02.raw",
+        "track03.iso"
+      ]
     }
   }
 ]
